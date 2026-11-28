@@ -131,6 +131,7 @@ struct LiveSet
         double faderDb = 0.0;
         bool muted = false;
         bool recordWithFx = true;
+        bool soloed = false;           // when any instrument is soloed, only soloed ones are heard
         FxSettings fx;
         juce::String midiSource;       // the MIDI device that plays it (its name when last seen); empty = every keyboard and Fire
         juce::String midiSourceId;     // that device's USB path, which survives Windows renaming it

@@ -228,6 +228,9 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
 - **Rename...** (in its menu) gives an instrument your own name instead - shown on its strip, in the stage view and
   everywhere else, saved with the set. *Name it after its preset* (or *Use the plug-in's name*) goes back, and
   changing the instrument clears it.
+- **SOLO** (beside MUTE) hears only the soloed instruments: the others go quiet and fade back on screen; loops and
+  inputs carry on. Solo several to hear just those; press again to unsolo. Right-click it to assign a MIDI button.
+  Solos are saved with the set; scenes leave them alone.
 - *Play from* (in its menu) limits an instrument to one controller, e.g. one keyboard for a pad and another for a
   lead.
 - The plug-in and all its settings are saved with the set and reload when you open it. Instruments also receive the

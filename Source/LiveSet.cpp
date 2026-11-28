@@ -271,7 +271,7 @@ juce::String LiveSet::editText (const juce::XmlElement& setXml)
         if (tag == "Input")
             for (const auto* a : { "fader", "mute", "monitor" }) e.removeAttribute (a);
         if (tag == "Instrument")
-            for (const auto* a : { "fader", "mute", "state", "padRoot", "padScale", "padOctave", "anyKey" }) e.removeAttribute (a);
+            for (const auto* a : { "fader", "mute", "solo", "state", "padRoot", "padScale", "padOctave", "anyKey" }) e.removeAttribute (a);
         for (auto* child : e.getChildIterator())
             strip (*child);
     };
@@ -454,6 +454,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         e->setAttribute ("order", inst.order);
         e->setAttribute ("fader", inst.faderDb);
         e->setAttribute ("mute", inst.muted);
+        e->setAttribute ("solo", inst.soloed);
         e->setAttribute ("recordWithFx", inst.recordWithFx);
         e->setAttribute ("midiSource", inst.midiSource);
         e->setAttribute ("midiSourceId", inst.midiSourceId);
@@ -697,6 +698,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         inst.order = e->getIntAttribute ("order");
         inst.faderDb = e->getDoubleAttribute ("fader");
         inst.muted = e->getBoolAttribute ("mute");
+        inst.soloed = e->getBoolAttribute ("solo");
         inst.recordWithFx = e->getBoolAttribute ("recordWithFx", true);
         inst.midiSource = e->getStringAttribute ("midiSource");
         inst.midiSourceId = e->getStringAttribute ("midiSourceId");

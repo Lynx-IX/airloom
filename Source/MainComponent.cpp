@@ -3138,7 +3138,7 @@ void MainComponent::updateLiveGroupViews()
             if (instrument && i < inputsView.instrumentStrips.size())
             {
                 members.add (inputsView.instrumentStrips[i]);
-                tiles.push_back ({ instrumentName (i), ! liveSet.instruments[(size_t) i].muted });
+                tiles.push_back ({ instrumentName (i), ! liveSet.instruments[(size_t) i].muted && ! silencedBySolo (i) });
             }
             else if (! instrument && i < inputsView.inputStrips.size())
             {
@@ -4109,6 +4109,11 @@ void MainComponent::setupInstrumentStrip (int i, SourceStrip& s)
     };
     s.strip.muteButton.onRightClick = [this, i] { showLearnMenu ("instMute." + juce::String (i), instrumentName (i) + " mute"); };
 
+    s.strip.setSoloable (true);
+    s.strip.soloButton.setTooltip ("Solo: hear only the soloed instruments (loops and inputs carry on). Right-click to assign MIDI.");
+    s.strip.soloButton.onClick = [this, i] { setInstrumentSolo (i, inputsView.instrumentStrips[i]->strip.soloButton.getToggleState()); };
+    s.strip.soloButton.onRightClick = [this, i] { showLearnMenu ("instSolo." + juce::String (i), instrumentName (i) + " solo"); };
+
     s.onFirstButton = [this, i] { openEditor (i); };
     s.onArm = [this, i]
     {
@@ -4173,12 +4178,30 @@ void MainComponent::setupInstrumentStrip (int i, SourceStrip& s)
     disableKeyboardFocus (s);
 }
 
+bool MainComponent::silencedBySolo (int instrument) const
+{
+    if (! juce::isPositiveAndBelow (instrument, (int) liveSet.instruments.size()) || liveSet.instruments[(size_t) instrument].soloed)
+        return false;
+    return std::any_of (liveSet.instruments.begin(), liveSet.instruments.end(), [] (const auto& inst) { return inst.soloed; });
+}
+
+void MainComponent::setInstrumentSolo (int instrument, bool solo)
+{
+    if (! juce::isPositiveAndBelow (instrument, (int) liveSet.instruments.size()))
+        return;
+    liveSet.instruments[(size_t) instrument].soloed = solo;
+    for (int i = 0; i < (int) liveSet.instruments.size(); ++i)   // the others go quiet, or come back
+        applyInstrument (i);
+    updateLiveGroupViews();   // a folded group's tiles show who's heard
+    saveSession();
+}
+
 void MainComponent::applyInstrument (int i)
 {
     const auto& inst = liveSet.instruments[(size_t) i];
     auto& engine = *instrumentEngines[(size_t) i];
     engine.setGain (dbToGain (inst.faderDb));
-    engine.setMuted (inst.muted);
+    engine.setMuted (inst.muted || silencedBySolo (i));
     engine.setArmed (inst.armed);
     engine.setRecordWithFx (inst.recordWithFx);
     updateMidiSources();
@@ -4193,6 +4216,8 @@ void MainComponent::applyInstrument (int i)
         auto& s = *inputsView.instrumentStrips[i];
         s.strip.fader.setValue (inst.faderDb, juce::dontSendNotification);
         s.strip.muteButton.setToggleState (inst.muted, juce::dontSendNotification);
+        s.strip.soloButton.setToggleState (inst.soloed, juce::dontSendNotification);
+        s.strip.setSoloSilenced (silencedBySolo (i));
 
         s.setActiveChoice (activeKeyButton (i));
     }
@@ -6876,6 +6901,13 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
         {
             if (const int i = target.getTrailingIntValue(); m.isController() && i < inputsView.instrumentStrips.size())
                 applyFaderMidi (target, inputsView.instrumentStrips[i]->strip, (float) m.getControllerValue() / 127.0f);
+            continue;
+        }
+
+        if (target.startsWith ("instSolo."))
+        {
+            if (const int i = target.getTrailingIntValue(); pressed && i < (int) liveSet.instruments.size())
+                setInstrumentSolo (i, ! liveSet.instruments[(size_t) i].soloed);
             continue;
         }
 

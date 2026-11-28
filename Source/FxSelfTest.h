@@ -2271,6 +2271,34 @@ namespace FxSelfTest
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
         }
 
+        // ---- Instrument SOLO ----
+        {
+            ChannelStrip strip { {}, false };
+            strip.setSize (110, 300);
+            const bool hiddenByDefault = ! strip.soloButton.isVisible();
+            strip.setSoloable (true);
+            const auto mute = strip.muteButton.getBounds(), solo = strip.soloButton.getBounds();
+            check (hiddenByDefault && strip.soloButton.isVisible() && mute.getY() == solo.getY() && mute.getRight() < solo.getX()
+                       && mute.getWidth() > 30 && solo.getWidth() > 30,
+                   "SOLO sits beside MUTE on instrument strips only (mute " + mute.toString() + ", solo " + solo.toString() + ")");
+            strip.setSoloSilenced (true);
+            check (strip.isMutedShown() && strip.fader.getAlpha() < 0.5f, "An instrument silenced by another's solo fades back like a muted one");
+
+            LiveSet set = LiveSet::makeDefault();
+            LiveSet::Instrument a, b;
+            a.soloed = true;
+            set.instruments = { a, b };
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory);
+            LiveSet back;
+            auto xml = set.toXml (folder);
+            back.loadFromXml (*xml, folder);
+            LiveSet unsoloed = set;
+            unsoloed.instruments[0].soloed = false;
+            check (back.instruments.size() == 2 && back.instruments[0].soloed && ! back.instruments[1].soloed
+                       && LiveSet::editText (*xml) == LiveSet::editText (*unsoloed.toXml (folder)),
+                   "Solos are saved with the set, and pressing SOLO is playing, not an undo step");
+        }
+
         // ---- A MIDI fader moving a loop's volume, with screen refreshes in between ----
         {
             ChannelCard card;

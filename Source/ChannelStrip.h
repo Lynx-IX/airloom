@@ -96,15 +96,15 @@ public:
         muteButton.setClickingTogglesState (true);
         muteButton.setColour (juce::TextButton::buttonOnColourId, Theme::panelEdge);
         muteButton.setColour (juce::TextButton::textColourOnId, Theme::text);
-        muteButton.onShownChanged = [this] (bool muted)
-        {
-            // Muted: the fader and meter fade back, and whatever holds this strip repaints its own fade.
-            fader.setAlpha (muted ? 0.4f : 1.0f);
-            meter.setAlpha (muted ? 0.4f : 1.0f);
-            if (auto* parent = getParentComponent())
-                parent->repaint();
-        };
+        muteButton.onShownChanged = [this] (bool) { showSilenced(); };
         addAndMakeVisible (muteButton);
+
+        // SOLO (instruments only, see setSoloable): lit yellow while on.
+        soloButton.setClickingTogglesState (true);
+        soloButton.setColour (juce::TextButton::buttonOnColourId, Theme::warn);
+        soloButton.setColour (juce::TextButton::textColourOnId, Theme::background);
+        soloButton.setWantsKeyboardFocus (false);
+        addChildComponent (soloButton);
 
         addAndMakeVisible (meter);
 
@@ -214,7 +214,13 @@ public:
             cuedArea = {};
         }
 
-        muteButton.setBounds (area.removeFromBottom (34));
+        auto bottom = area.removeFromBottom (34);
+        if (soloButton.isVisible())
+        {
+            soloButton.setBounds (bottom.removeFromRight ((bottom.getWidth() - 4) / 2));
+            bottom.removeFromRight (4);
+        }
+        muteButton.setBounds (bottom);
         area.removeFromBottom (8);
         meter.setBounds (area.removeFromRight (22).withTrimmedBottom (28));
         area.removeFromRight (4);
@@ -224,7 +230,33 @@ public:
     RightClickable<juce::Slider> fader;
     MuteButton muteButton;
 
-    bool isMutedShown() const   { return muteButton.getToggleState(); }
+    RightClickable<juce::TextButton> soloButton { "SOLO" };
+
+    // Shown faded back: muted, or silent because another strip is soloed.
+    bool isMutedShown() const   { return muteButton.getToggleState() || soloSilenced; }
+
+    void setSoloable (bool canSolo)   { soloButton.setVisible (canSolo); resized(); }
+
+    void setSoloSilenced (bool silenced)
+    {
+        if (silenced != soloSilenced)
+        {
+            soloSilenced = silenced;
+            showSilenced();
+        }
+    }
+
+    void showSilenced()
+    {
+        // The fader and meter fade back, and whatever holds this strip repaints its own fade.
+        const bool faded = isMutedShown();
+        fader.setAlpha (faded ? 0.4f : 1.0f);
+        meter.setAlpha (faded ? 0.4f : 1.0f);
+        if (auto* parent = getParentComponent())
+            parent->repaint();
+    }
+
+    bool soloSilenced = false;
     juce::TextButton fileButton;
     LevelMeter meter;
 

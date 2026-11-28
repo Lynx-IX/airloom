@@ -159,6 +159,8 @@ private:
 
     // Sets
     void showSetMenu();
+    bool silencedBySolo (int instrument) const;   // another instrument is soloed and this one isn't
+    void setInstrumentSolo (int instrument, bool solo);
     void removeFromPool (const juce::Array<juce::File>& files);   // asks first
     int relinkMissing (const juce::Array<juce::File>& searchFolders);   // returns how many were found
     int countMissing() const;
