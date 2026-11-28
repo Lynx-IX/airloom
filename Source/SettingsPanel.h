@@ -4,7 +4,8 @@
 #include "LiveSet.h"
 #include "Theme.h"
 
-// The Settings window: Audio (the device), Look (theme, zoom), Layout (how the page behaves).
+// The Settings window: Audio (the device), Look (theme, zoom), Layout (how the page behaves),
+// Updates (whether to check for a newer Airloom).
 class SettingsPanel : public juce::Component
 {
 public:
@@ -58,7 +59,9 @@ public:
         layout->setComponentID ("layout");
         tabs.addTab ("Layout", Theme::panel, layout, true);
 
-        tabs.setCurrentTabIndex (juce::jlimit (0, 2, tab), false);
+        tabs.addTab ("Updates", Theme::panel, &updates, false);
+
+        tabs.setCurrentTabIndex (juce::jlimit (0, 3, tab), false);
         setSize (560, 560);
     }
 
@@ -86,6 +89,46 @@ public:
             layout.removeFromTop (8);
         }
     }
+
+    // Whether Airloom looks for a newer version, and what it says about it.
+    struct UpdatesPage : public juce::Component
+    {
+        UpdatesPage()
+        {
+            for (auto* c : std::initializer_list<juce::Component*> { &checkToggle, &checkNow, &about, &status })
+                addAndMakeVisible (c);
+            checkToggle.setButtonText ("Check for a newer Airloom when it starts (once a day)");
+            checkNow.setButtonText ("Check now");
+            about.setText ("Airloom asks GitHub, where its source code lives, for the latest version number - nothing about you "
+                           "or your computer is sent. When a newer one is out, an UPDATE button appears at the top of the window; "
+                           "it opens the shop page where you got Airloom, to download the new installer.",
+                           juce::dontSendNotification);
+            about.setColour (juce::Label::textColourId, Theme::textDim);
+            about.setFont (juce::FontOptions (13.5f));
+            about.setJustificationType (juce::Justification::topLeft);
+            status.setFont (juce::FontOptions (14.0f));
+            status.setJustificationType (juce::Justification::topLeft);
+            checkNow.setWantsKeyboardFocus (false);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (28, 24);
+            checkToggle.setBounds (r.removeFromTop (30));
+            r.removeFromTop (8);
+            about.setBounds (r.removeFromTop (76));
+            r.removeFromTop (10);
+            auto row = r.removeFromTop (32);
+            checkNow.setBounds (row.removeFromLeft (130));
+            row.removeFromLeft (14);
+            status.setBounds (row);
+        }
+
+        juce::ToggleButton checkToggle;
+        juce::TextButton checkNow;
+        juce::Label about, status;
+    };
+    UpdatesPage updates;
 
 private:
     // The device picker, with a word on getting the lowest latency under it.

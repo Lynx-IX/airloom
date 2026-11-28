@@ -592,6 +592,13 @@ is typical. Some drivers set the buffer in their own window - **Control Panel** 
 An ASIO driver usually lets one program use the interface at a time, so close other music software first. Airloom
 remembers the choice, and if the interface is unplugged it waits for it and reopens it the same way.
 
+## Updates
+
+Once a day, when it starts, Airloom asks GitHub (where its source code lives) for the latest version number - nothing
+about you or your computer is sent. When a newer version is out, an **UPDATE** button appears at the top of the window;
+it opens the shop page to download the new installer, which installs over the old one (sets and settings stay).
+**Settings > Updates** turns the check off, or checks right away.
+
 ## Licence and source code
 
 Licensed under the GNU AGPL v3. Source code: https://github.com/Lynx-IX/airloom

@@ -256,6 +256,22 @@ MainComponent::MainComponent()
     Icons::set (setButton, "folder");
     settingsButton.onClick = [this] { showSettings(); };
     Icons::set (settingsButton, "settings");
+
+    // A newer Airloom: the button shows up at the top; it opens the shop page to download it.
+    addChildComponent (updateButton);
+    updateButton.setColour (juce::TextButton::buttonColourId, Theme::accent);
+    updateButton.setColour (juce::TextButton::textColourOffId, Theme::background);
+    updateButton.setTooltip ("A newer Airloom is out: opens the shop page where you got Airloom, to download the new installer");
+    updateButton.onClick = [] { juce::URL (UpdateCheck::shopUrl).launchInDefaultBrowser(); };
+    {
+        auto* props = settings.getUserSettings();
+        const auto last = props->getValue ("lastUpdateCheck", "0").getLargeIntValue();
+        if (props->getBoolValue ("checkUpdates", true) && juce::Time::currentTimeMillis() - last > 20LL * 60 * 60 * 1000)
+        {
+            juce::Component::SafePointer<MainComponent> safe (this);
+            juce::Timer::callAfterDelay (4000, [safe] { if (auto* self = safe.getComponent()) self->checkForUpdates (false); });
+        }
+    }
     settingsButton.setTooltip ("Audio device, theme, zoom and layout   (Ctrl ,)");
 
     addAndMakeVisible (fadeTimeLabel);
@@ -533,6 +549,20 @@ void MainComponent::showSettings (int tab)
     auto* panel = new SettingsPanel (deviceManager, tab, juce::Desktop::getInstance().getGlobalScaleFactor(),
                                      liveSet.layoutWidth == 0, liveDock.isFolded(), pool.isCollapsed());
     panel->onTheme = [this] (int t) { setTheme (t); };
+    panel->updates.checkToggle.setToggleState (settings.getUserSettings()->getBoolValue ("checkUpdates", true), juce::dontSendNotification);
+    panel->updates.checkToggle.onClick = [this, panel]
+    {
+        settings.getUserSettings()->setValue ("checkUpdates", panel->updates.checkToggle.getToggleState());
+    };
+    panel->updates.status.setText ("This is Airloom " + juce::JUCEApplication::getInstance()->getApplicationVersion()
+                                       + (newerVersion.isNotEmpty() ? " - " + newerVersion + " is available" : juce::String()),
+                                   juce::dontSendNotification);
+    panel->updates.checkNow.onClick = [this, panel]
+    {
+        panel->updates.status.setText ("Checking...", juce::dontSendNotification);
+        checkForUpdates (true);
+    };
+    openSettings = panel;
     panel->onZoom = [this] (float z) { setZoom (z); };
     panel->onRearrange = [this] (bool on) { setRearrangeToFit (on); };
     panel->onDockFolded = [this] (bool fold) { setLiveDockFolded (fold); };
@@ -1688,6 +1718,54 @@ void MainComponent::findMissingSamples()
                                                   + (left > 0 ? " - " + juce::String (left) + " still missing" : " - all there now");
                                   repaint();
                               });
+}
+
+void MainComponent::checkForUpdates (bool askedFor)
+{
+    settings.getUserSettings()->setValue ("lastUpdateCheck", juce::Time::currentTimeMillis());
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::Thread::launch ([safe, askedFor]
+    {
+        const auto json = UpdateCheck::fetchTags();
+        juce::MessageManager::callAsync ([safe, json, askedFor]
+        {
+            if (auto* self = safe.getComponent())
+                self->updateFound (json, askedFor);
+        });
+    });
+}
+
+void MainComponent::updateFound (const juce::String& tagsJson, bool askedFor)
+{
+    const auto current = juce::JUCEApplication::getInstance()->getApplicationVersion();
+    const auto latest = UpdateCheck::latestVersion (tagsJson);
+    juce::String said;
+
+    if (latest.isEmpty())
+    {
+        said = "Couldn't reach GitHub to check for updates - is the computer online?";
+        if (askedFor)
+            errorMessage = said;
+    }
+    else if (UpdateCheck::isNewer (latest, current))
+    {
+        newerVersion = latest;
+        updateButton.setButtonText ("UPDATE " + latest);
+        updateButton.setVisible (true);
+        resized();
+        said = "Airloom " + latest + " is available - press UPDATE at the top to get it";
+        infoMessage = said;
+    }
+    else
+    {
+        said = "Airloom " + current + " is the latest version";
+        if (askedFor)
+            infoMessage = said;
+    }
+
+    if (auto* panel = openSettings.getComponent())
+        panel->updates.status.setText (said, juce::dontSendNotification);
+    repaint();
 }
 
 void MainComponent::openSetFile (const juce::File& file)
@@ -7653,6 +7731,11 @@ void MainComponent::resized()
     headerArea = area.removeFromTop (36);
     settingsButton.setBounds (headerArea.removeFromRight (140).reduced (0, 2));
     headerArea.removeFromRight (8);
+    if (updateButton.isVisible())
+    {
+        updateButton.setBounds (headerArea.removeFromRight (150).reduced (0, 2));
+        headerArea.removeFromRight (8);
+    }
     setButton.setBounds (headerArea.removeFromRight (90).reduced (0, 2));
     headerArea.removeFromRight (8);
     addRowButton.setBounds (headerArea.removeFromRight (90).reduced (0, 2));

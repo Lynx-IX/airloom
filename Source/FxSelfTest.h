@@ -23,6 +23,7 @@
 #include "StageStatus.h"
 #include "SettingsPanel.h"
 #include "SoftTakeover.h"
+#include "UpdateCheck.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -2269,6 +2270,19 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- Update check ----
+        {
+            const juce::String tags = R"([{"name":"v0.9.6"},{"name":"v0.10.0"},{"name":"v0.9.12"},{"name":"v1.1.0-beta"},{"name":"nightly"}])";
+            const auto latest = UpdateCheck::latestVersion (tags);
+            check (latest == "0.10.0", "Update check: the highest release tag wins (got '" + latest + "')");
+            check (UpdateCheck::isNewer ("0.10.0", "0.9.6") && UpdateCheck::isNewer ("0.9.12", "0.9.6")
+                       && ! UpdateCheck::isNewer ("0.9.6", "0.9.6") && ! UpdateCheck::isNewer ("0.9.5", "0.9.6"),
+                   "Update check: versions compare number by number (0.10.0 and 0.9.12 are newer than 0.9.6)");
+            check (! UpdateCheck::isNewer ("1.1.0-beta", "0.9.6") && UpdateCheck::latestVersion ({}).isEmpty()
+                       && UpdateCheck::latestVersion (R"({"message":"rate limited"})").isEmpty(),
+                   "Update check: other tags and bad replies are ignored");
         }
 
         // ---- Recording from the first note ----

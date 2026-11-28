@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SoftTakeover.h"
+#include "UpdateCheck.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
 #include "FxPanel.h"
@@ -159,6 +160,11 @@ private:
 
     // Sets
     void showSetMenu();
+    void checkForUpdates (bool askedFor);   // asks GitHub in the background; askedFor: say so either way
+    void updateFound (const juce::String& tagsJson, bool askedFor);
+    juce::TextButton updateButton;
+    juce::String newerVersion;
+    juce::Component::SafePointer<SettingsPanel> openSettings;
     bool silencedBySolo (int instrument) const;   // another instrument is soloed and this one isn't
     void setInstrumentSolo (int instrument, bool solo);
     void removeFromPool (const juce::Array<juce::File>& files);   // asks first
