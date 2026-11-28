@@ -205,6 +205,7 @@ struct LiveSet
     double fadeSeconds = 8.0;
     enum class LoopStart { now, beat, bar };
     LoopStart loopStart = LoopStart::now;   // when a pressed loop comes in
+    bool recordOnFirstNote = false;         // REC waits for the first sound and lines the loop up with the beat
     double bpm = 72.0;                 // for synced delays and snapping recorded loops to bars
 
     // Beats in a bar, and the note that's one beat (BPM counts these: in 6/8 it counts eighths).

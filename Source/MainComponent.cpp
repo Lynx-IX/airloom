@@ -2081,6 +2081,7 @@ void MainComponent::loadSet (const juce::XmlElement& xml, const juce::File& base
     loopStartBox.setSelectedId ((int) liveSet.loopStart + 1, juce::dontSendNotification);
     bpmSlider.setValue (liveSet.bpm, juce::dontSendNotification);
     looperBar.lengthBox.setSelectedId ((int) liveSet.loopLength + 1, juce::dontSendNotification);
+    looperBar.firstNoteButton.setToggleState (liveSet.recordOnFirstNote, juce::dontSendNotification);
     looper.stopOverdub();
     dubTargetId = overdubSlotId = -1;
     activeScene = -1;
@@ -3815,6 +3816,13 @@ void MainComponent::setupInputs()
         liveSet.loopLength = (LiveSet::LoopLength) (looperBar.lengthBox.getSelectedId() - 1);
         saveSession();
     };
+    looperBar.firstNoteButton.onClick = [this]
+    {
+        liveSet.recordOnFirstNote = looperBar.firstNoteButton.getToggleState();
+        infoMessage = liveSet.recordOnFirstNote ? "REC now waits for your first note and lines the loop up with the beat"
+                                                : "REC starts as before (now, or on the next bar)";
+        saveSession();
+    };
 
     addAndMakeVisible (looperBar);
 }
@@ -4749,12 +4757,12 @@ void MainComponent::recPressed()
     if (state == Looper::State::finishing)
         return;   // already rounding off the last bar
 
-    if (state == Looper::State::waiting)
+    if (state == Looper::State::waiting || state == Looper::State::listening)
     {
         looper.cancelStart();
         recordSources.clear();
         routeAllArmedToTrackZero();
-        infoMessage = "Count-in called off";
+        infoMessage = state == Looper::State::listening ? "Stopped waiting for the first note" : "Count-in called off";
         repaint();
         return;
     }
@@ -4789,6 +4797,23 @@ void MainComponent::recPressed()
             recordSources.push_back ({ true, i, instrumentName (i), layoutFor (i).keyName() });
     }
     looper.setTracks ((int) recordSources.size());
+
+    // On the first note: listen, and line the loop up with the grid (on the take's clock, a
+    // round trip after the beat the performer plays along to). Nothing playing: no grid yet.
+    if (liveSet.recordOnFirstNote)
+    {
+        double unit = 0.0, early = 0.0;
+        if (anyLoopPlaying())
+        {
+            const double beat = 60.0 / liveSet.bpm * currentSampleRate;
+            unit = liveSet.loopStart == LiveSet::LoopStart::beat ? beat : samplesPerBar();
+            early = liveSet.loopStart == LiveSet::LoopStart::beat ? beat / 2.0 : beat;   // up to a beat's pickup
+        }
+        if (! looper.startOnFirstSound (beatAnchor + roundTripLatency, unit, early))
+            errorMessage = "Still saving the last loop - press REC again";
+        repaint();
+        return;
+    }
 
     // On the bar: the take starts a round trip after the bar line, when the note the
     // performer plays on "1" (in time with what they hear) reaches the looper.
@@ -5450,7 +5475,11 @@ void MainComponent::updateLooperStatus()
     const int perBar = liveSet.beatsPerBar;
     const auto barBeat = "bar " + juce::String ((int) beats / perBar + 1) + "  -  beat " + juce::String ((int) beats % perBar + 1);
 
-    if (state == Looper::State::waiting)
+    if (state == Looper::State::listening)
+    {
+        status = "WAITING FOR THE FIRST NOTE - play when you're ready\nfrom " + armed.joinIntoString (", ") + "   (REC again to call it off)";
+    }
+    else if (state == Looper::State::waiting)
     {
         const double samplesPerBeat = 60.0 / liveSet.bpm * currentSampleRate;
         const auto barLine = looper.getStartTime() - roundTripLatency;
@@ -5474,7 +5503,7 @@ void MainComponent::updateLooperStatus()
     }
 
     looperBar.setLooperStatus (status, state == Looper::State::recording || state == Looper::State::finishing
-                                           || state == Looper::State::waiting,
+                                           || state == Looper::State::waiting || state == Looper::State::listening,
                                 state == Looper::State::overdubbing);
 }
 

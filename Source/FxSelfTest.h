@@ -2271,6 +2271,75 @@ namespace FxSelfTest
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
         }
 
+        // ---- Recording from the first note ----
+        {
+            // A 1-second bar, beat 0.25 s. The "note" is a burst at soundAt; optionally a tail rings first.
+            struct Result { juce::int64 start = -1; juce::AudioBuffer<float> loop; };
+            auto run = [] (double soundAt, double unit, double early, bool tailFirst)
+            {
+                const double sr = 48000.0;
+                Looper looper;
+                looper.prepare (sr, 30.0);
+                looper.setTracks (1);
+                looper.startOnFirstSound (0, unit * sr, early * sr);
+
+                juce::AudioBuffer<float> bus (2, 480);
+                Result result;
+                bool stopAsked = false;
+                for (juce::int64 clock = 0; clock < (juce::int64) (12.0 * sr); clock += 480)
+                {
+                    for (int i = 0; i < 480; ++i)
+                    {
+                        const double t = (double) (clock + i) / sr;
+                        float v = 0.0f;
+                        if (tailFirst && t < 0.5) v = 0.1f;                       // still ringing when REC is pressed
+                        if (t >= soundAt && t < soundAt + 0.05) v = 0.5f;         // the note
+                        bus.setSample (0, i, v);
+                        bus.setSample (1, i, v);
+                    }
+                    looper.process (bus, 480, clock, 0);
+
+                    const auto start = looper.getTakeStart();
+                    if (! stopAsked && looper.getState() == Looper::State::recording && clock > start + (juce::int64) (1.6 * sr))
+                    {
+                        looper.stopRecording (unit > 0.0 ? (juce::int64) (unit * sr) : (juce::int64) (2.0 * sr));
+                        stopAsked = true;
+                    }
+                    if (looper.getState() == Looper::State::finished)
+                    {
+                        looper.collectTake (result.loop, result.start);
+                        break;
+                    }
+                }
+                return result;
+            };
+            auto peakAt = [] (const juce::AudioBuffer<float>& b, double seconds)
+            {
+                const int i = (int) std::llround (seconds * 48000.0);
+                return juce::isPositiveAndBelow (i, b.getNumSamples()) ? b.getSample (0, i) : -1.0f;
+            };
+
+            const auto late = run (2.1, 1.0, 0.25, false);
+            check (late.start == 96000 && late.loop.getNumSamples() == 96000 && peakAt (late.loop, 0.1) > 0.4f,
+                   "First note, a little late: the loop starts on the bar before it and the note stays 0.1 s in (start "
+                       + juce::String (late.start) + ", length " + juce::String (late.loop.getNumSamples()) + ")");
+
+            const auto early = run (2.9, 1.0, 0.25, false);
+            check (early.start == 144000 && early.loop.getNumSamples() == 96000 && peakAt (early.loop, 2.0 - 0.1) > 0.4f
+                       && peakAt (early.loop, 0.0) < 0.01f,
+                   "First note, a little early (a pickup): the loop starts on the next bar and the pickup comes round at its end (start "
+                       + juce::String (early.start) + ")");
+
+            const auto tail = run (1.3, 1.0, 0.25, true);
+            check (tail.start == 48000 && peakAt (tail.loop, 0.3) > 0.4f,
+                   "A sound still ringing when REC is pressed doesn't start it - the next note after a quiet moment does (start "
+                       + juce::String (tail.start) + ")");
+
+            const auto free = run (0.7, 0.0, 0.0, false);
+            check (free.start == 33600 - 720 && free.loop.getNumSamples() == 96000 && peakAt (free.loop, 0.04) > 0.4f,
+                   "With nothing playing yet, the loop starts right at the first note (start " + juce::String (free.start) + ")");
+        }
+
         // ---- Instrument SOLO ----
         {
             ChannelStrip strip { {}, false };

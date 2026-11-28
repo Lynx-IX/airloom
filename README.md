@@ -272,6 +272,19 @@ The looper controls (REC, DUB, UNDO, loop length and status) sit in the middle o
   the set gathers takes into the set folder like any other sample. Overdubs are written after each pass.
 - REC, DUB, UNDO and the ARM buttons are all MIDI-learnable (right-click), e.g. for a foot switch.
 
+## Recording from the first note
+
+Press **1ST NOTE** (next to the loop length in the bottom bar) and REC no longer starts straight away or counts in:
+it waits - *WAITING FOR THE FIRST NOTE* - until you play, then records from there. You come in when you're ready.
+
+- **In time with the loops:** with loops playing, the new loop starts on the bar line nearest your first note (with
+  *Start: beat*, the nearest beat). Come in a little late and the loop still starts on the 1; come in a little early -
+  up to a beat ahead, a pickup - and the loop starts on the 1 after it, with the pickup played before the 1 folded
+  onto the loop's end, so it comes round again just before each downbeat. Snap to bars works as before.
+- **Nothing playing yet:** the loop starts right at your first note, and (with *Free length*) sets the tempo.
+- It listens to everything armed - instruments, the mic, any input - and needs a moment of quiet first, so a sound
+  still ringing when you press REC doesn't start it. Press REC again while it's waiting to call it off.
+
 ## Set timer
 
 The **SET** clock in the header shows how long the set has been going: **START** begins it, **STOP** pauses it

@@ -11,8 +11,9 @@ class LooperBar : public juce::Component
 public:
     RightClickable<juce::TextButton> recButton { "REC" }, dubButton { "DUB" }, undoButton { "UNDO" };
     juce::ComboBox lengthBox;
+    juce::TextButton firstNoteButton { "1ST NOTE" };
 
-    static constexpr int buttonsWidth = 100 + 6 + 64 + 6 + 64 + 10 + 156;   // REC to the length box
+    static constexpr int buttonsWidth = 100 + 6 + 64 + 6 + 64 + 10 + 156 + 6 + 84;   // REC to the 1ST NOTE switch
 
     LooperBar()
     {
@@ -35,6 +36,14 @@ public:
         lengthBox.setTooltip ("How long a new loop is when you stop recording");
         lengthBox.setWantsKeyboardFocus (false);
         addAndMakeVisible (lengthBox);
+
+        firstNoteButton.setClickingTogglesState (true);
+        firstNoteButton.setWantsKeyboardFocus (false);
+        firstNoteButton.setColour (juce::TextButton::buttonOnColourId, Theme::accent);
+        firstNoteButton.setColour (juce::TextButton::textColourOnId, Theme::background);
+        firstNoteButton.setTooltip ("Record from the first note: REC waits until you play, then starts the loop on the nearest bar "
+                                    "(or beat) - a note just before it counts as a pickup and comes round at the loop's end");
+        addAndMakeVisible (firstNoteButton);
 
         setLooperStatus ({}, false, false);
     }
@@ -74,6 +83,8 @@ public:
         undoButton.setBounds (area.removeFromLeft (64));
         area.removeFromLeft (10);
         lengthBox.setBounds (area.removeFromLeft (156).reduced (0, 4));
+        area.removeFromLeft (6);
+        firstNoteButton.setBounds (area.removeFromLeft (84).reduced (0, 4));
         area.removeFromLeft (12);
         statusArea = area;
     }

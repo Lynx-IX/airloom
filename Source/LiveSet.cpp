@@ -258,7 +258,7 @@ juce::File LiveSet::decode (const juce::String& path, const juce::File& baseFold
 juce::String LiveSet::editText (const juce::XmlElement& setXml)
 {
     juce::XmlElement copy (setXml);
-    for (const auto* a : { "bpm", "master", "fade", "loopStart" })
+    for (const auto* a : { "bpm", "master", "fade", "loopStart", "recFirstNote" })
         copy.removeAttribute (a);
 
     std::function<void (juce::XmlElement&)> strip = [&strip] (juce::XmlElement& e)
@@ -292,6 +292,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
     xml->setAttribute ("master", masterDb);
     xml->setAttribute ("fade", fadeSeconds);
     xml->setAttribute ("loopStart", (int) loopStart);
+    xml->setAttribute ("recFirstNote", recordOnFirstNote);
     xml->setAttribute ("bpm", bpm);
     xml->setAttribute ("beatsPerBar", beatsPerBar);
     xml->setAttribute ("beatUnit", beatUnit);
@@ -494,6 +495,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
     masterDb = xml.getDoubleAttribute ("master", 0.0);
     fadeSeconds = xml.getDoubleAttribute ("fade", 8.0);
     loopStart = (LoopStart) juce::jlimit (0, 2, xml.getIntAttribute ("loopStart", 0));
+    recordOnFirstNote = xml.getBoolAttribute ("recFirstNote", false);
     bpm = juce::jlimit (30.0, 240.0, xml.getDoubleAttribute ("bpm", 72.0));
     beatsPerBar = juce::jlimit (1, 16, xml.getIntAttribute ("beatsPerBar", 4));
     beatUnit = xml.getIntAttribute ("beatUnit", 4) == 8 ? 8 : 4;
