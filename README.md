@@ -520,6 +520,11 @@ so nothing jumps. On group and master faders an amber tick shows where the hardw
 
 Right-click any learnable control to clear its assignment, or to clear all MIDI assignments.
 
+**MIDI on another computer:** a set also carries a copy of the computer's own assignments (inputs, instruments, master,
+REC and the rest). Opened on a computer that has nothing assigned for those - a laptop, a friend's - they come along,
+so the controller works as it did; a message says how many. That computer's own assignments are never replaced, and a
+control it already uses isn't taken.
+
 ## Controllers with extra support
 
 Some controllers get more than MIDI-learn when they're plugged in. Without them, none of this shows up.

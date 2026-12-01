@@ -109,6 +109,46 @@ void MidiMap::fromXml (const juce::XmlElement& xml)
     addFromXml (xml);
 }
 
+void MidiMap::addFromXml (const juce::XmlElement& xml, const std::function<bool (const juce::String&)>& include)
+{
+    for (auto* e : xml.getChildWithTagNameIterator ("Bind"))
+        if (include (e->getStringAttribute ("target")))
+            bindings[e->getStringAttribute ("target")] = { e->getStringAttribute ("device"), e->getBoolAttribute ("note"),
+                                                           e->getIntAttribute ("number", -1), e->getIntAttribute ("channel") };
+}
+
+bool MidiMap::usesControl (const MidiBinding& b) const
+{
+    const auto device = b.device.removeCharacters (" ");
+    for (const auto& [target, other] : bindings)
+    {
+        const auto otherDevice = other.device.removeCharacters (" ");
+        const bool sameDevice = device.isEmpty() || otherDevice.isEmpty()
+                             || device.containsIgnoreCase (otherDevice) || otherDevice.containsIgnoreCase (device);
+        const bool sameChannel = b.channel == 0 || other.channel == 0 || b.channel == other.channel;
+        if (other.isValid() && other.isNote == b.isNote && other.number == b.number && sameChannel && sameDevice)
+            return true;
+    }
+    return false;
+}
+
+int MidiMap::fillGapsFromXml (const juce::XmlElement& xml, const std::function<bool (const juce::String&)>& include)
+{
+    int added = 0;
+    for (auto* e : xml.getChildWithTagNameIterator ("Bind"))
+    {
+        const auto target = e->getStringAttribute ("target");
+        const MidiBinding b { e->getStringAttribute ("device"), e->getBoolAttribute ("note"),
+                              e->getIntAttribute ("number", -1), e->getIntAttribute ("channel") };
+        if (include (target) && b.isValid() && ! get (target).isValid() && ! usesControl (b))
+        {
+            bindings[target] = b;
+            ++added;
+        }
+    }
+    return added;
+}
+
 void MidiMap::addFromXml (const juce::XmlElement& xml)
 {
     for (auto* e : xml.getChildWithTagNameIterator ("Bind"))

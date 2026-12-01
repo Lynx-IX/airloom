@@ -41,6 +41,12 @@ public:
     void removeIf (const std::function<bool (const juce::String&)>& shouldRemove);
     std::unique_ptr<juce::XmlElement> toXml (const std::function<bool (const juce::String&)>& include) const;
     void addFromXml (const juce::XmlElement& xml);
+    void addFromXml (const juce::XmlElement& xml, const std::function<bool (const juce::String&)>& include);
+
+    // Adds the assignments in 'xml' (those 'include' picks) that this map has nothing for - for a
+    // target it doesn't have, on a control it doesn't already use. Returns how many it added.
+    int fillGapsFromXml (const juce::XmlElement& xml, const std::function<bool (const juce::String&)>& include);
+    bool usesControl (const MidiBinding& b) const;   // some target is already on this control
 
     void bind (const juce::String& target, MidiBinding binding);
     void clear (const juce::String& target)    { bindings.erase (target); }

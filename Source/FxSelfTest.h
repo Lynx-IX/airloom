@@ -1183,18 +1183,21 @@ namespace FxSelfTest
             map.bind ("ch." + channelUid + ".play", { "MIDI Mix", true, 1, 0 });
             map.bind ("grp." + groupUid + ".fader", { "MIDI Mix", false, 19, 0 });
             map.bind ("stopAll", { "MIDI Mix", true, 27, 0 });
-            set.midi = std::shared_ptr<juce::XmlElement> (map.toXml ([] (const juce::String& t) { return MidiMap::isSetTarget (t); }).release());
+            set.midi = std::shared_ptr<juce::XmlElement> (map.toXml().release());   // as saveMidiMap: everything
 
             LiveSet reopened;
             reopened.loadFromXml (*set.toXml ({}), {});
-            MidiMap fresh;
+            MidiMap fresh, carried;
             if (reopened.midi != nullptr)
-                fresh.addFromXml (*reopened.midi);
+            {
+                fresh.addFromXml (*reopened.midi, [] (const juce::String& t) { return MidiMap::isSetTarget (t); });
+                carried.addFromXml (*reopened.midi);
+            }
 
             const bool idsKept = ! channelUid.isEmpty() && reopened.rows[0].slots[0].uid == channelUid && reopened.rows[1].uid == groupUid;
             check (idsKept && fresh.get ("ch." + channelUid + ".play").number == 1 && fresh.get ("grp." + groupUid + ".fader").number == 19
-                       && ! fresh.get ("stopAll").isValid() && ! fresh.get ("fader.0").isValid(),
-                   "Channel and group MIDI is saved with the set; global controls and old fader slots are not");
+                       && ! fresh.get ("stopAll").isValid() && ! fresh.get ("fader.0").isValid() && carried.get ("stopAll").number == 27,
+                   "Channel and group MIDI is the set's own; global controls come along in the set file as a copy (STOP ALL survives the round trip)");
         }
 
         // ---- Fire pad layout ----
@@ -2303,6 +2306,30 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- MIDI travels with the set ----
+        {
+            // At home: the set's loop fader, and the rig's instrument fader, mute and REC.
+            MidiMap home;
+            home.bind ("ch.abc.vol", { "MIDI Mix", false, 19, 1 });
+            home.bind ("instFader.0", { "MIDI Mix", false, 23, 1 });
+            home.bind ("instMute.0", { "MIDI Mix", true, 4, 1 });
+            home.bind ("rec", { "FL STUDIO FIRE", true, 53, 0 });
+            const auto carried = home.toXml();   // what the set saves
+
+            // Another computer: its own REC is elsewhere, and its CC 23 already does something else.
+            MidiMap other;
+            other.bind ("rec", { "FL STUDIO FIRE", true, 52, 0 });
+            other.bind ("tap", { "2- MIDI Mix", false, 23, 1 });
+            other.removeIf ([] (const juce::String& t) { return MidiMap::isSetTarget (t); });
+            other.addFromXml (*carried, [] (const juce::String& t) { return MidiMap::isSetTarget (t); });
+            const int added = other.fillGapsFromXml (*carried, [] (const juce::String& t) { return ! MidiMap::isSetTarget (t); });
+
+            check (other.get ("ch.abc.vol").number == 19 && other.get ("instMute.0").number == 4 && added == 1
+                       && other.get ("rec").number == 52 && ! other.get ("instFader.0").isValid() && other.get ("tap").number == 23,
+                   "A set brings its MIDI to another computer: its own, and the rig's where that computer has none "
+                   "(never replacing that computer's REC, never reusing a control it already uses) - added " + juce::String (added));
         }
 
         // ---- The interface from last time ----

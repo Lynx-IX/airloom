@@ -7229,10 +7229,22 @@ void MainComponent::updateMidiLeds (bool allOff)
 
 void MainComponent::applySetMidi()
 {
-    // The set brings its own channel and group assignments.
+    // The set brings its own channel and group assignments. It also carries a copy of the rig's
+    // (inputs, instruments, master, REC...): those fill in what this computer has nothing for - on
+    // another computer, the controller works as it did - never replacing this computer's own.
     midiMap.removeIf ([] (const juce::String& t) { return MidiMap::isSetTarget (t); });
     if (liveSet.midi != nullptr)
-        midiMap.addFromXml (*liveSet.midi);
+    {
+        midiMap.addFromXml (*liveSet.midi, [] (const juce::String& t) { return MidiMap::isSetTarget (t); });
+        if (const int carried = midiMap.fillGapsFromXml (*liveSet.midi, [] (const juce::String& t) { return ! MidiMap::isSetTarget (t); }); carried > 0)
+        {
+            settings.getUserSettings()->setValue ("midiMap", midiMap.toXml ([] (const juce::String& t) { return ! MidiMap::isSetTarget (t); }).get());
+            infoMessage = juce::String (carried) + (carried == 1 ? " MIDI assignment" : " MIDI assignments")
+                        + " came with this set (this computer didn't have them)";
+        }
+    }
+    // And the set's copy is brought up to date with this computer's, so it's ready to travel.
+    liveSet.midi = std::shared_ptr<juce::XmlElement> (midiMap.toXml().release());
     takeover.clear();
     updateMidiLeds();
 }
@@ -7252,9 +7264,10 @@ bool MainComponent::findSlotByUid (const juce::String& uid, int& row, int& slot)
 
 void MainComponent::saveMidiMap()
 {
-    // The computer keeps its own controls; the set keeps its channels' and groups'.
+    // The computer keeps its own controls; the set keeps its channels' and groups', and a copy of
+    // the computer's, to bring them to another computer (see applySetMidi).
     settings.getUserSettings()->setValue ("midiMap", midiMap.toXml ([] (const juce::String& t) { return ! MidiMap::isSetTarget (t); }).get());
-    liveSet.midi = std::shared_ptr<juce::XmlElement> (midiMap.toXml ([] (const juce::String& t) { return MidiMap::isSetTarget (t); }).release());
+    liveSet.midi = std::shared_ptr<juce::XmlElement> (midiMap.toXml().release());
     saveSession();
 }
 
