@@ -54,7 +54,11 @@ namespace PluginGuard
     }
 
     // A plug-in is about to be loaded / has loaded (one line each: "identifier|name").
-    inline void loading (const juce::String& id, const juce::String& name)   { loadingFile().appendText (id + "|" + name + "\n"); }
+    inline void loading (const juce::String& id, const juce::String& name)
+    {
+        loadingFile().getParentDirectory().createDirectory();   // Airloom's folder, on a computer it hasn't run on yet
+        loadingFile().appendText (id + "|" + name + "\n");
+    }
     inline void loaded (const juce::String& id)
     {
         auto lines = linesOf (loadingFile());
@@ -72,6 +76,7 @@ namespace PluginGuard
     // quit, nothing was (the list is just cleared).
     inline void afterStart (bool crashed)
     {
+        crashedFile().getParentDirectory().createDirectory();
         if (crashed)
             for (const auto& line : linesOf (loadingFile()))
                 if (! linesOf (crashedFile()).contains (line))
