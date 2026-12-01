@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "TempoGuess.h"
 #include "TimeStretch.h"
+#include "Feedback.h"
 #include "Theme.h"
 #include "GroupLayout.h"
 #include "AppFolder.h"
@@ -565,6 +566,99 @@ void MainComponent::showHelp()
     o.resizable = true;
     if (auto* w = o.launchAsync())
         TitleBar::tint (*w);
+}
+
+void MainComponent::showFeedback()
+{
+    // The picture is of the window as it is now, before the note window opens over it.
+    juce::MemoryBlock png;
+    {
+        const auto shot = createComponentSnapshot (getLocalBounds(), true, 1.0f);
+        juce::MemoryOutputStream out (png, false);
+        juce::PNGImageFormat().writeImageToStream (shot, out);
+    }
+
+    const auto url = Feedback::webhookUrl();
+    auto* panel = new FeedbackPanel (url.isNotEmpty());
+    juce::Component::SafePointer<FeedbackPanel> safePanel (panel);
+    auto closeIt = [safePanel]
+    {
+        if (auto* p = safePanel.getComponent())
+            if (auto* w = p->findParentComponentOfClass<juce::DialogWindow>())
+                w->exitModalState (0);
+    };
+    panel->onCancel = closeIt;
+    panel->onSend = [this, closeIt, url, png] (const juce::String& note, const juce::String& name, bool withPicture)
+    {
+        // What helps make sense of it.
+        juce::StringPairArray details;
+        details.set ("Airloom", JUCE_APPLICATION_VERSION_STRING);
+        details.set ("Windows", juce::SystemStats::getOperatingSystemName());
+        if (auto* device = deviceManager.getCurrentAudioDevice())
+            details.set ("Audio", device->getTypeName() + " - " + device->getName() + ", " + juce::String (device->getCurrentSampleRate() / 1000.0, 1)
+                                  + " kHz, " + juce::String (device->getCurrentBufferSizeSamples()) + " samples");
+        else
+            details.set ("Audio", "no interface open");
+        details.set ("CPU", juce::String (juce::roundToInt (deviceManager.getCpuUsage() * 100.0)) + "%, "
+                              + juce::String (deviceManager.getXRunCount() - dropoutBase) + " dropouts");
+        const auto memory = MemoryStats::read();
+        details.set ("Memory", juce::String ((int) (memory.airloom >> 20)) + " MB used, " + juce::String ((int) (memory.free >> 20)) + " MB free of "
+                                  + juce::String ((int) (memory.total >> 20)) + " MB");
+        int playing = 0;
+        for (const auto& r : liveSet.rows)
+            for (const auto& s : r.slots)
+                playing += s.playing ? 1 : 0;
+        details.set ("Set", liveSet.getName() + ", " + juce::String (liveSet.bpm, 2) + " BPM, " + juce::String (playing) + " loops playing, "
+                               + juce::String ((int) liveSet.instruments.size()) + " instruments");
+        details.set ("Last crash", Feedback::crashTail (CrashLog::logFile()));
+
+        const auto text = Feedback::compose (note, name, details);
+        const auto saved = Feedback::saveCopy (text, withPicture ? png : juce::MemoryBlock());
+        closeIt();
+
+        const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        if (url.isEmpty())
+        {
+            infoMessage = "Note saved in " + saved.getParentDirectory().getFullPathName() + " - thank you";
+        }
+        else if (lastFeedbackSent > 0.0 && now - lastFeedbackSent < Feedback::minGapSeconds)
+        {
+            infoMessage = "Note saved - wait a few seconds between notes to send them (this one is in " + saved.getParentDirectory().getFullPathName() + ")";
+        }
+        else
+        {
+            lastFeedbackSent = now;
+            infoMessage = "Sending your note...";
+            juce::Component::SafePointer<MainComponent> safe (this);
+            juce::Thread::launch ([safe, url, text, saved]
+            {
+                const bool sent = Feedback::send (url, text, saved);
+                juce::MessageManager::callAsync ([safe, sent, saved]
+                {
+                    if (auto* self = safe.getComponent())
+                    {
+                        if (sent)
+                            self->infoMessage = "Note sent to the developer - thank you";
+                        else
+                            self->errorMessage = "Couldn't send the note (no internet?) - it's saved in " + saved.getParentDirectory().getFullPathName();
+                        self->repaint();
+                    }
+                });
+            });
+        }
+        repaint();
+    };
+
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (panel);
+    o.dialogTitle = "Airloom - Send a note";
+    o.dialogBackgroundColour = Theme::panel;
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    if (auto* w = o.launchAsync())
+        TitleBar::tint (*w);
+    juce::MessageManager::callAsync ([safePanel] { if (auto* p = safePanel.getComponent()) p->focusNote(); });
 }
 
 void MainComponent::showWelcome()
@@ -1232,6 +1326,7 @@ void MainComponent::showSetMenu()
     m.addSeparator();
     m.addItem (16, "Manual   (F1)");
     m.addItem (17, "Welcome screen");
+    m.addItem (21, "Send a note to the developer   (F9)");
 
     juce::PopupMenu themes;
     for (int i = 0; i < Theme::numPalettes; ++i)
@@ -1249,6 +1344,7 @@ void MainComponent::showSetMenu()
         if (r == 15) showSettings();
         if (r == 16) showHelp();
         if (r == 17) showWelcome();
+        if (r == 21) showFeedback();
         if (r == 14) setRearrangeToFit (liveSet.layoutWidth > 0);
         if (r == 13) redo();
         if (r == 11) liveSet.getFolder().getChildFile ("Backups").revealToUser();
@@ -7159,6 +7255,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::F1Key)
     {
         showHelp();
+        return true;
+    }
+
+    if (key == juce::KeyPress::F9Key)
+    {
+        showFeedback();
         return true;
     }
 

@@ -1,5 +1,5 @@
 ﻿; Airloom's Windows installer (Inno Setup 6: https://jrsoftware.org/isinfo.php).
-; package.ps1 builds it; by hand:  ISCC /DAppVersion=0.9.23 /DExe=<path to Airloom.exe> Packaging\Airloom.iss
+; package.ps1 builds it; by hand:  ISCC /DAppVersion=0.9.24 /DExe=<path to Airloom.exe> Packaging\Airloom.iss
 ;
 ; It installs just for the current user by default (no administrator prompt), into
 ; %LOCALAPPDATA%\Programs\Airloom, with a Start menu entry, an optional desktop shortcut and
@@ -11,7 +11,7 @@
 ; Airloom.exe itself is signed before it gets here (package.ps1 -Sign).
 
 #ifndef AppVersion
-  #define AppVersion "0.9.23"
+  #define AppVersion "0.9.24"
 #endif
 #ifndef Exe
   #define Exe "..\Release\Airloom\Airloom.exe"
@@ -59,6 +59,7 @@ Name: "associate"; Description: "Open Airloom sets (.airloom, .airloompack) with
 Source: "{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "feedback_webhook.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{autoprograms}\Airloom"; Filename: "{app}\Airloom.exe"

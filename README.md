@@ -595,6 +595,17 @@ on either changes both. Keep pressing to go back to *on its own*. The positions 
 - Its buttons light up for whatever they're assigned to (mutes, play buttons, ARM), and it's never treated as a
   keyboard, so it doesn't play instruments.
 
+## Telling the developer (F9)
+
+Something not working, confusing, or not doing what you want? Press **F9** (or **Set > Send a note to the developer**),
+say what you did and what happened, and press Send. It goes to the developer's Discord with a picture of the window
+(untick it if you'd rather not) and the details that help: Airloom's version, Windows, the audio interface and its
+settings, CPU and memory, the set's name and the last crash if there was one in the last two days - never samples or
+recordings. Every note is also kept in Airloom's folder (`feedback`), so a note written without internet isn't lost.
+
+The Discord link isn't in the source code: a build gets it from `Packaging\feedback_webhook.txt` (one line, the
+webhook's URL), which `package.ps1` puts beside Airloom.exe. Without it, F9 only saves notes.
+
 ## If Airloom closes unexpectedly
 
 Airloom keeps a crash log in `%APPDATA%\Airloom` (`%APPDATA%\LiveRig` on computers that ran Live Rig): a crash writes `crash-log.txt` (what failed, and where) and a

@@ -87,6 +87,8 @@ private:
     void showSettings (int tab = 0);
     void styleDialog (juce::AlertWindow& w);
     void showHelp();
+    void showFeedback();   // F9: a note to the developer (Feedback.h)
+    double lastFeedbackSent = 0.0;
     void showWelcome();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
