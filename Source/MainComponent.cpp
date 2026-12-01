@@ -1159,7 +1159,7 @@ juce::PropertiesFile::Options MainComponent::settingsOptions()
     juce::PropertiesFile::Options options;
     options.applicationName = AppFolder::name();
     options.filenameSuffix = ".settings";
-    options.folderName = AppFolder::name();
+    options.folderName = AppFolder::get().getFullPathName();   // absolute, so --settings-folder works too
     options.osxLibrarySubFolder = "Application Support";
     return options;
 }
@@ -6077,9 +6077,12 @@ void MainComponent::updateLooperStatus()
             status << "\nDUB target: " << slot->label;
     }
 
+    const auto before = looperBar.getStatus();
     looperBar.setLooperStatus (status, state == Looper::State::recording || state == Looper::State::finishing
                                            || state == Looper::State::waiting || state == Looper::State::listening,
                                 state == Looper::State::overdubbing);
+    if (! looperBar.showsStatus() && looperBar.getStatus() != before)
+        repaint (messageArea);
 }
 
 juce::Array<juce::PluginDescription> MainComponent::effectTypes() const
@@ -8260,17 +8263,31 @@ void MainComponent::paint (juce::Graphics& g)
     g.drawImage (logoImage, header.removeFromLeft (32).withSizeKeepingCentre (32, 32).toFloat(), juce::RectanglePlacement::centred);
 
     header.removeFromLeft (10);
-    g.setColour (Theme::text);
-    g.setFont (Theme::heading (19.0f, 0.34f));
-    g.drawText ("AIRLOOM", header.removeFromLeft (142), juce::Justification::centredLeft);
 
-    g.setColour (Theme::panelEdge);
-    g.fillRect (header.removeFromLeft (1).reduced (0, 6));
-    header.removeFromLeft (16);
+    // In a narrow window the AIRLOOM wordmark makes way for the set name and the audio device.
+    const juce::FontOptions nameFont (16.0f, juce::Font::bold);
+    const int nameWidth = juce::jmin (220, juce::GlyphArrangement::getStringWidthInt (nameFont, liveSet.getName()) + 6);
+    const int deviceWidth = juce::jmin (260, juce::GlyphArrangement::getStringWidthInt (juce::FontOptions (13.0f), deviceStatus) + 40);
+    if (header.getWidth() >= 142 + 17 + nameWidth + 16 + deviceWidth)
+    {
+        g.setColour (Theme::text);
+        g.setFont (Theme::heading (19.0f, 0.34f));
+        g.drawText ("AIRLOOM", header.removeFromLeft (142), juce::Justification::centredLeft);
+
+        g.setColour (Theme::panelEdge);
+        g.fillRect (header.removeFromLeft (1).reduced (0, 6));
+        header.removeFromLeft (16);
+    }
+    else
+    {
+        header.removeFromLeft (4);
+    }
 
     g.setColour (liveSet.file.existsAsFile() ? Theme::text : Theme::textDim);
-    g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-    g.drawFittedText (liveSet.getName(), header.removeFromLeft (220), juce::Justification::centredLeft, 1);
+    g.setFont (nameFont);
+    g.drawText (liveSet.getName(), header.removeFromLeft (juce::jmin (nameWidth, header.getWidth() - 60)),
+                juce::Justification::centredLeft, true);
+    header.removeFromLeft (16);
 
     // The set timer: big enough to read at a glance from the stage.
     {
@@ -8326,9 +8343,18 @@ void MainComponent::paint (juce::Graphics& g)
         message = infoMessage;
         colour = Theme::accent;
     }
+    else if (! looperBar.showsStatus() && (looperBar.isRecording() || looperBar.isOverdubbing()))
+    {
+        message = looperBar.getStatus().replace ("\n", "   ");
+        colour = looperBar.isRecording() ? Theme::danger : Theme::warn;
+    }
     else if (liveSet.pool.isEmpty())
     {
         message = "Load your samples on the left, then drag them onto the channels. Click a name for options.";
+    }
+    else if (! looperBar.showsStatus() && message.isEmpty())
+    {
+        message = looperBar.getStatus().replace ("\n", "   ");
     }
 
     g.setColour (colour);

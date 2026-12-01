@@ -598,6 +598,9 @@ minidump in `Crashes\`. If it closed any other way without quitting, the next st
 those files to find the cause - the dump is read against `Airloom.pdb`, which the build writes beside Airloom.exe
 (not packaged). `Airloom.exe --crash-test` checks the log by crashing on purpose.
 
+To try Airloom as a brand-new install without touching your own settings, start it with
+`Airloom.exe --settings-folder <folder>`: settings, session, recordings and logs are kept in that folder instead.
+
 
 **When a plug-in crashes**, it takes Airloom with it (they run together). The next start says which plug-in it was,
 and if loops were playing it offers to start them again. A plug-in that crashed Airloom *while loading* isn't loaded

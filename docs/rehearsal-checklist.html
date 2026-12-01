@@ -1,0 +1,208 @@
+<title>Airloom Rehearsal Checklist</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one narrow column like a gig sheet; sections in the order you'd set up, each check a row with a 3-way state. */
+:root {
+  --bg: #f3f4f6; --panel: #ffffff; --fg: #16181d; --muted: #5d6370; --line: #dde0e6;
+  --accent: #1f6feb; --ok: #1a7f45; --ok-bg: #e3f4ea; --bad: #c0362c; --bad-bg: #fbe7e5;
+  --display: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111318; --panel: #1a1d24; --fg: #e8eaef; --muted: #9aa1ae; --line: #2c313b;
+  --accent: #5b9dff; --ok: #4cc47e; --ok-bg: #16301f; --bad: #ff7a6e; --bad-bg: #3a1d1a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111318; --panel: #1a1d24; --fg: #e8eaef; --muted: #9aa1ae; --line: #2c313b;
+  --accent: #5b9dff; --ok: #4cc47e; --ok-bg: #16301f; --bad: #ff7a6e; --bad-bg: #3a1d1a; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font: 800 clamp(26px, 5vw, 34px)/1.1 var(--display); margin: 0 0 6px; letter-spacing: -0.01em; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0 0 18px; max-width: 62ch; }
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
+  display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.tally { font: 500 13px var(--mono); font-variant-numeric: tabular-nums; display: flex; gap: 14px; flex-wrap: wrap; }
+.tally .ok { color: var(--ok); } .tally .bad { color: var(--bad); }
+.meter { flex: 1 1 160px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; display: flex; }
+.meter i { display: block; height: 100%; }
+.meter .m-ok { background: var(--ok); } .meter .m-bad { background: var(--bad); }
+button.reset { font: 500 13px var(--body); background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button.reset.armed { border-color: var(--bad); color: var(--bad); }
+section { margin-bottom: 30px; }
+h2 { font: 700 13px var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 4px; }
+.where { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+.item { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 8px;
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; border-left: 4px solid var(--line); }
+.item[data-s="ok"] { border-left-color: var(--ok); }
+.item[data-s="bad"] { border-left-color: var(--bad); background: var(--bad-bg); }
+.item h3 { font: 600 15px var(--body); margin: 0; min-width: 0; }
+.ver { font: 500 11px var(--mono); color: var(--muted); margin-left: 6px; font-weight: 500; }
+.item .body { grid-column: 1 / -1; min-width: 0; }
+.item ol { margin: 4px 0 6px; padding-left: 20px; }
+.item li { margin: 2px 0; }
+.expect { font-size: 14px; margin: 0; }
+.expect b { color: var(--ok); font-weight: 600; }
+.state { display: flex; gap: 4px; }
+.state button { font: 600 12px var(--body); border: 1px solid var(--line); background: var(--bg); color: var(--muted);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.state button[aria-pressed="true"].b-ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.state button[aria-pressed="true"].b-bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+kbd, .ui { font: 500 12.5px var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.foot { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 520px) { .item { grid-template-columns: 1fr; } }
+</style>
+
+<div class="wrap">
+  <h1>Airloom Rehearsal Checklist</h1>
+  <p class="lede">Everything added lately that hasn't been tried on real gear yet. Do each once, mark it <b>Works</b> or <b>Problem</b>, and tell Claude about any problems. Your marks stay in this browser.</p>
+
+  <div class="bar">
+    <div class="tally"><span id="t-ok" class="ok">0 work</span><span id="t-bad" class="bad">0 problems</span><span id="t-left">0 to go</span></div>
+    <div class="meter" aria-hidden="true"><i class="m-ok" id="m-ok"></i><i class="m-bad" id="m-bad"></i></div>
+    <button class="reset" id="reset" type="button">Clear marks</button>
+  </div>
+
+  <div id="list"></div>
+
+  <p class="foot">Made for Airloom 0.9.20. If something's a problem, note what you did and what happened instead; that's all Claude needs to find it.</p>
+</div>
+
+<script>
+const sections = [
+  { title: "At the desk", where: "Your PC, the MOTU and the MidiMix. No cables to move.", items: [
+    { id: "midi-loop", v: "0.9.3", t: "MidiMix moves a loop fader",
+      steps: ["Right-click a loop's volume fader, choose <span class='ui'>Learn MIDI control</span>.", "Move a MidiMix fader.", "Move it again, past where the on-screen fader sits."],
+      ok: "The on-screen fader follows the hardware once it passes its position, and stays put." },
+    { id: "midi-other", v: "0.9.3", t: "Other faders learn too",
+      steps: ["Learn a group fader, an input fader and the master fader the same way.", "Move each from the MidiMix."],
+      ok: "All of them follow. Group and master show an amber tick until the hardware catches up." },
+    { id: "solo", v: "0.9.5", t: "SOLO on instruments",
+      steps: ["Load two instruments and play both.", "Press <span class='ui'>SOLO</span> on one, then on the other, then unsolo both."],
+      ok: "Only soloed instruments are heard; loops and inputs keep playing; unsolo brings everything back." },
+    { id: "first-note", v: "0.9.6", t: "1ST NOTE recording",
+      steps: ["With a loop playing, press <span class='ui'>1ST NOTE</span> in the bottom bar, arm an instrument, press <span class='ui'>REC</span>.", "Wait a moment, then play a phrase starting on a downbeat. Try once a little late, once a little early (a pickup)."],
+      ok: "It waits (WAITING FOR THE FIRST NOTE), then the new loop lands on the bar, with a pickup folded to the end." },
+    { id: "take-limit", v: "0.9.13", t: "Long-take warning",
+      steps: ["Arm one source and record without stopping for about 2 minutes."],
+      ok: "The status counts down in the last 30 s, a message warns at 15 s, and the take stops and is kept as a loop." },
+    { id: "bpm", v: "0.9.1", t: "Typing the BPM",
+      steps: ["Click the BPM, type an odd value like <kbd>93.5</kbd>, press <kbd>Enter</kbd>."],
+      ok: "The tempo takes that exact value." },
+    { id: "zoom", v: "0.9.8", t: "Sample editor zoom",
+      steps: ["Open a sample in the editor. Zoom in with the mouse wheel or <span class='ui'>+</span> until single waves show.", "Nudge the start with the arrow keys; use <span class='ui'>WHOLE</span> to zoom back out."],
+      ok: "You can place the start right on the transient." },
+    { id: "delete", v: "0.9.3", t: "Deleting from the samples list",
+      steps: ["Select a sample you don't need in the samples panel, press <kbd>Delete</kbd>, then <kbd>Enter</kbd>."],
+      ok: "It asks first; Enter removes it. The file stays on disk." },
+    { id: "memory", v: "0.9.9", t: "Memory readout",
+      steps: ["Hover over the CPU meter."],
+      ok: "It shows how much memory Airloom uses and how much the PC has free." },
+    { id: "cleanup", v: "0.9.15", t: "Cleaning up recordings",
+      steps: ["<span class='ui'>Set &gt; Clean up recordings...</span> Read what it finds, then say yes."],
+      ok: "It lists the unused takes (about 26 on your PC), and they go to the Recycle Bin, not gone for good." },
+  ]},
+  { title: "Behind the MOTU", where: "Needs LINE OUT 3 and 4 run to your little mixer, headphones in the mixer.", items: [
+    { id: "cue-click", v: "0.9.20", t: "Click in the headphones",
+      steps: ["<span class='ui'>Settings &gt; Cue</span>, tick <span class='ui'>Cue output on outputs 3-4</span>, set the click to <span class='ui'>Always</span>.", "Listen on the speakers, then on the headphones."],
+      ok: "Click with an accented beat 1 in the headphones only; speakers unchanged." },
+    { id: "cue-mute", v: "0.9.20", t: "Click survives MUTE OUT",
+      steps: ["With loops and the click going, press <span class='ui'>MUTE OUT</span>."],
+      ok: "The speakers go silent; the click keeps going in the headphones." },
+    { id: "cue-preview", v: "0.9.20", t: "Previewing a sample",
+      steps: ["Open a sample in the editor, trim it, press <span class='ui'>CUE</span>.", "Also try right-click in the samples list, <span class='ui'>Preview in the cue (headphones)</span>."],
+      ok: "You hear it, as trimmed, in the headphones only. The audience hears nothing." },
+    { id: "cue-levels", v: "0.9.20", t: "Cue levels",
+      steps: ["Move <span class='ui'>Main mix in the cue</span> and <span class='ui'>Click level</span>."],
+      ok: "Each changes only the headphones." },
+  ]},
+  { title: "With other apps", where: "FL Studio and loopMIDI on this PC; a phone or another computer with a Link app on the same Wi-Fi.", items: [
+    { id: "clock-out", v: "0.9.18", t: "FL follows Airloom (MIDI clock out)",
+      steps: ["In loopMIDI, make a port. In <span class='ui'>Settings &gt; Sync</span>, send MIDI clock to it.", "In FL's MIDI settings, set that port to follow (External sync). Start a loop in Airloom."],
+      ok: "FL starts on Airloom's next bar and keeps Airloom's tempo." },
+    { id: "clock-in", v: "0.9.18", t: "Airloom follows FL (MIDI clock in)",
+      steps: ["Set FL to Send master sync on the port; in Airloom, follow MIDI clock from it.", "Press play in FL, change FL's tempo."],
+      ok: "Airloom's BPM follows within a tenth, and FL's start is Airloom's bar 1." },
+    { id: "link", v: "0.9.19", t: "Ableton Link",
+      steps: ["Tick <span class='ui'>Settings &gt; Sync &gt; Ableton Link</span> (allow the network on private networks).", "Open a Link app on a phone or another computer and change the tempo there."],
+      ok: "Settings shows one other app; Airloom's tempo follows, and new loops land on the shared bar." },
+  ]},
+  { title: "On the laptop", where: "Your set copied to the laptop, MOTU and MidiMix plugged in there.", items: [
+    { id: "relink", v: "0.9.2", t: "Set opens with its samples",
+      steps: ["Open your set on the laptop."],
+      ok: "Every sample plays. Any still missing: <span class='ui'>Set &gt; Find missing samples...</span> finds them." },
+    { id: "midi-travels", v: "0.9.12", t: "MIDI comes with the set",
+      steps: ["Open the set on the laptop and try the MidiMix."],
+      ok: "A message says the assignments came along, and the faders work as on the PC." },
+    { id: "inputs", v: "0.9.14", t: "Inputs on another interface",
+      steps: ["Open the set with the laptop's own audio, not the MOTU."],
+      ok: "A message names the input strips to check; clicking an input's name picks its source." },
+    { id: "no-interface", v: "0.9.11", t: "Interface missing at startup",
+      steps: ["Start Airloom with the MOTU unplugged, then plug it in."],
+      ok: "Red banner AUDIO INTERFACE NOT CONNECTED, no feedback; it starts by itself when the MOTU arrives." },
+  ]},
+];
+
+const KEY = "airloom-rehearsal";
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { marks = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) {} };
+
+const list = document.getElementById("list");
+for (const s of sections) {
+  const sec = document.createElement("section");
+  sec.innerHTML = `<h2>${s.title}</h2><p class="where">${s.where}</p>`;
+  for (const it of s.items) {
+    const el = document.createElement("div");
+    el.className = "item"; el.dataset.id = it.id;
+    el.innerHTML = `<h3>${it.t}<span class="ver">${it.v}</span></h3>
+      <div class="state" role="group" aria-label="Result for ${it.t}">
+        <button type="button" class="b-ok" id="ok-${it.id}">Works</button>
+        <button type="button" class="b-bad" id="bad-${it.id}">Problem</button>
+      </div>
+      <div class="body"><ol>${it.steps.map(x => `<li>${x}</li>`).join("")}</ol><p class="expect"><b>Should:</b> ${it.ok}</p></div>`;
+    el.querySelector(".b-ok").onclick = () => setMark(it.id, "ok");
+    el.querySelector(".b-bad").onclick = () => setMark(it.id, "bad");
+    sec.appendChild(el);
+  }
+  list.appendChild(sec);
+}
+
+function setMark(id, s) { marks[id] = marks[id] === s ? undefined : s; if (!marks[id]) delete marks[id]; save(); render(); }
+
+function render() {
+  const items = document.querySelectorAll(".item");
+  let ok = 0, bad = 0;
+  items.forEach(el => {
+    const s = marks[el.dataset.id] || "";
+    el.dataset.s = s;
+    el.querySelector(".b-ok").setAttribute("aria-pressed", s === "ok");
+    el.querySelector(".b-bad").setAttribute("aria-pressed", s === "bad");
+    if (s === "ok") ok++; if (s === "bad") bad++;
+  });
+  const n = items.length;
+  document.getElementById("t-ok").textContent = `${ok} work`;
+  document.getElementById("t-bad").textContent = `${bad} problem${bad === 1 ? "" : "s"}`;
+  document.getElementById("t-left").textContent = `${n - ok - bad} to go`;
+  document.getElementById("m-ok").style.width = `${ok / n * 100}%`;
+  document.getElementById("m-bad").style.width = `${bad / n * 100}%`;
+}
+
+const reset = document.getElementById("reset");
+let armTimer;
+reset.onclick = () => {
+  if (!reset.classList.contains("armed")) {
+    reset.classList.add("armed"); reset.textContent = "Click again to clear";
+    armTimer = setTimeout(() => { reset.classList.remove("armed"); reset.textContent = "Clear marks"; }, 3000);
+    return;
+  }
+  clearTimeout(armTimer); marks = {}; save(); render();
+  reset.classList.remove("armed"); reset.textContent = "Clear marks";
+};
+render();
+</script>

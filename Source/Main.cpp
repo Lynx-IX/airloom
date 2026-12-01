@@ -18,10 +18,23 @@ public:
     bool moreThanOneInstanceAllowed() override          { return getCommandLineParameters().contains ("--fx-selftest")
                                                                       || getCommandLineParameters().contains ("--preset-probe")
                                                                       || getCommandLineParameters().contains ("--crash-test")
-                                                                      || getCommandLineParameters().contains ("--link-test"); }
+                                                                      || getCommandLineParameters().contains ("--link-test")
+                                                                      || getCommandLineParameters().contains ("--settings-folder"); }
 
-    void initialise (const juce::String& commandLine) override
+    void initialise (const juce::String& commandLineIn) override
     {
+        // --settings-folder <folder>: start as if new, with settings, session and logs kept there.
+        auto commandLine = commandLineIn;
+        if (commandLine.contains ("--settings-folder"))
+        {
+            const auto rest = commandLine.fromFirstOccurrenceOf ("--settings-folder", false, false).trim();
+            const auto path = rest.startsWithChar ('"') ? rest.substring (1).upToFirstOccurrenceOf ("\"", false, false)
+                                                        : rest.upToFirstOccurrenceOf (" ", false, false);
+            AppFolder::overridden() = juce::File (path);
+            AppFolder::overridden().createDirectory();
+            commandLine = {};
+        }
+
         // Offline effects checks for development; writes a report and quits.
         if (commandLine.contains ("--fx-selftest"))
         {

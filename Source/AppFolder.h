@@ -7,8 +7,13 @@
 // unsaved recordings there are referred to by full path, so the folder isn't moved.
 namespace AppFolder
 {
+    // Set by --settings-folder <folder> (for trying Airloom as a new install): used instead.
+    inline juce::File& overridden()   { static juce::File f; return f; }
+
     inline juce::String name()
     {
+        if (overridden() != juce::File())
+            return overridden().getFileName();
         const auto appData = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
         return appData.getChildFile ("LiveRig").isDirectory() && ! appData.getChildFile ("Airloom").isDirectory()
                    ? "LiveRig" : "Airloom";
@@ -16,6 +21,8 @@ namespace AppFolder
 
     inline juce::File get()
     {
+        if (overridden() != juce::File())
+            return overridden();
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile (name());
     }
 }

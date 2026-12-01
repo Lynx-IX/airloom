@@ -66,8 +66,16 @@ public:
         dubButton.setColour (juce::TextButton::textColourOffId, overdubbing ? Theme::background : Theme::text);
     }
 
+    // Too narrow for the status (a small window): it's shown on the main status line instead.
+    bool showsStatus() const                 { return statusArea.getWidth() >= 110; }
+    const juce::String& getStatus() const    { return status; }
+    bool isRecording() const                 { return recording; }
+    bool isOverdubbing() const               { return overdubbing; }
+
     void paint (juce::Graphics& g) override
     {
+        if (! showsStatus())
+            return;
         g.setColour (recording ? Theme::danger : overdubbing ? Theme::warn : Theme::textDim);
         g.setFont (juce::FontOptions (13.0f, recording || overdubbing ? juce::Font::bold : juce::Font::plain));
         g.drawFittedText (status, statusArea, juce::Justification::centredLeft, 2, 0.9f);
