@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "TempoGuess.h"
+#include "TimeStretch.h"
 #include "Theme.h"
 #include "GroupLayout.h"
 #include "AppFolder.h"
@@ -1276,7 +1277,20 @@ void MainComponent::showSetMenu()
 
 void MainComponent::setBpm (double bpm)
 {
-    liveSet.bpm = juce::jlimit (30.0, 240.0, bpm);
+    bpm = juce::jlimit (30.0, 240.0, bpm);
+    if (std::abs (bpm - liveSet.bpm) > 1.0e-6 && currentSampleRate > 0.0)
+    {
+        // The beat count carries on from where it is at the new tempo (Link sets its own).
+        const auto now = LoopPlayer::blockClock.load();
+        if (! applyingLink && now > beatAnchor)
+        {
+            const double beats = (double) (now - beatAnchor) / (60.0 / liveSet.bpm * currentSampleRate);
+            beatAnchor = now - (juce::int64) std::llround (beats * 60.0 / bpm * currentSampleRate);
+        }
+        liveSet.bpm = bpm;
+        scheduleRetempo();
+    }
+    liveSet.bpm = bpm;
     if (! applyingLink && link.isEnabled())
         link.setTempo (liveSet.bpm / (liveSet.beatUnit == 8 ? 2.0 : 1.0));   // Link counts quarter notes
     FxChain::tempoBpm = liveSet.bpm;   // synced delays pick this up on their next block
@@ -4078,6 +4092,7 @@ void MainComponent::showChannelMenu (int row, int slot)
         }
     }
     m.addSubMenu ("Set BPM from this loop", tempo, ! tempoChoices.empty());
+    m.addItem (61, "Follow the tempo (stretch to the BPM)", hasFile && ! s.oneShot, followsTempo (s));
     m.addSeparator();
     m.addItem (40, "Overdub on this loop", hasFile && ! s.oneShot && s.playing);
     m.addItem (41, "Undo last overdub", s.undoClip != nullptr);
@@ -4152,6 +4167,14 @@ void MainComponent::showChannelMenu (int row, int slot)
 
             updateRowViews();
             saveSession();
+        }
+
+        if (choice == 61)
+        {
+            if (sl.id == overdubSlotId)
+                stopOverdubbing();
+            setFollowsTempo (rw, sl, ! followsTempo (sl));
+            return;
         }
 
         if (choice == 50)
@@ -5553,6 +5576,7 @@ void MainComponent::collectFinishedTake()
     auto& row = liveSet.rows[(size_t) rowIndex];
     const bool firstLoop = ! anyLoopPlaying();
     juce::StringArray made;
+    std::vector<int> recordedIds;
     int firstId = -1;
 
     for (int t : keep)
@@ -5591,8 +5615,10 @@ void MainComponent::collectFinishedTake()
 
         // All start together, phase-locked to when the performer played the first sample.
         slot.anchor = takeStart - roundTripLatency;
+        slot.playingClip = clip;
         if (engineFor (row).startLoop (slot.id, clip, 0.01, dbToGain (slot.volumeDb), slot.anchor))
             slot.playing = true;
+        recordedIds.push_back (slot.id);
 
         if (firstId < 0)
             firstId = slot.id;
@@ -5626,6 +5652,11 @@ void MainComponent::collectFinishedTake()
 
     if (firstLoop)
         beatAnchor = slot.anchor;   // the beat grid starts with the first loop
+
+    // Recorded in time, they follow the tempo from now on: each lasts its beats at any BPM.
+    for (const int id : recordedIds)
+        if (auto [rr, ss] = liveSet.findSlot (id); ss != nullptr && ss->liveClip != nullptr)
+            ss->beats = TimeStretch::beatsIn (ss->liveClip->data.getNumSamples(), ss->liveClip->sampleRate, liveSet.bpm);
 
     dubTargetId = slot.id;
     if (looper.reachedLimit())
@@ -5679,11 +5710,172 @@ int MainComponent::findOrCreateLiveLoopsRow()
 void MainComponent::swapPlayingClip (Row& row, Slot& slot, LoopClipPtr clip)
 {
     // Same phase, very short crossfade: the change is inaudible apart from the new material.
-    if (slot.playing)
+    if (! slot.playing)
+        return;
+    juce::ignoreUnused (row);
+    withPlayable (slot, std::move (clip), [this, id = slot.id] (LoopClipPtr playable)
     {
-        engineFor (row).stopLoop (slot.id, 0.02);
-        engineFor (row).startLoop (slot.id, std::move (clip), 0.02, dbToGain (slot.volumeDb), slot.anchor);
+        auto [r, s] = liveSet.findSlot (id);
+        if (s == nullptr || ! s->playing || playable == nullptr)
+            return;
+        engineFor (*r).stopLoop (s->id, 0.02);
+        engineFor (*r).startLoop (s->id, playable, 0.02, dbToGain (s->volumeDb), s->anchor);
+        s->playingClip = playable;
+    });
+}
+
+void MainComponent::withPlayableClip (const Slot& slot, std::function<void (LoopClipPtr)> then)
+{
+    withClip (slot, [this, id = slot.id, then] (LoopClipPtr base)
+    {
+        auto [r, s] = liveSet.findSlot (id);
+        if (s == nullptr || base == nullptr)
+            then (base);
+        else
+            withPlayable (*s, base, then);
+    });
+}
+
+void MainComponent::withPlayable (const Slot& slot, LoopClipPtr base, std::function<void (LoopClipPtr)> then)
+{
+    if (base == nullptr || ! followsTempo (slot))
+    {
+        then (base);
+        return;
     }
+
+    const int target = TimeStretch::lengthFor (slot.beats, liveSet.bpm, base->sampleRate);
+    if (std::abs (target - base->data.getNumSamples()) <= 2)
+    {
+        then (base);   // already this long: nothing to stretch
+        return;
+    }
+
+    // Each stretch of each version of the audio, by its length.
+    const auto key = clipKey (slot) + "|stretch" + juce::String (target) + "|" + juce::String ((juce::pointer_sized_int) base.get());
+    if (auto it = stretchCache.find (key); it != stretchCache.end())
+    {
+        then (it->second);
+        return;
+    }
+
+    auto [pending, isNew] = pendingStretches.try_emplace (key);
+    pending->second.push_back (std::move (then));
+    if (! isNew)
+        return;
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    loader.addJob ([safe, base, target, key]
+    {
+        LoopClipPtr stretched = TimeStretch::stretchLoop (*base, target);
+        if (stretched == nullptr)
+            stretched = base;   // too short to stretch: it plays as it is
+        juce::MessageManager::callAsync ([safe, key, stretched]
+        {
+            auto* self = safe.getComponent();
+            if (self == nullptr)
+                return;
+            self->stretchCache[key] = stretched;
+            std::vector<std::function<void (LoopClipPtr)>> callbacks;
+            if (auto node = self->pendingStretches.extract (key); ! node.empty())
+                callbacks = std::move (node.mapped());
+            for (auto& cb : callbacks)
+                cb (stretched);
+        });
+    });
+}
+
+void MainComponent::scheduleRetempo()
+{
+    const int generation = ++retempoGeneration;
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::Timer::callAfterDelay (250, [safe, generation]
+    {
+        if (auto* self = safe.getComponent(); self != nullptr && self->retempoGeneration == generation)
+            self->retempoPlaying();
+    });
+}
+
+void MainComponent::retempoPlaying()
+{
+    // Older stretches won't be wanted again (each playing loop keeps its own until it's replaced).
+    stretchCache.clear();
+
+    const int generation = retempoGeneration;
+    for (auto& r : liveSet.rows)
+        for (auto& s : r.slots)
+        {
+            if (! s.playing || ! followsTempo (s) || s.id == overdubSlotId)
+                continue;
+
+            withPlayableClip (s, [this, id = s.id, generation] (LoopClipPtr playable)
+            {
+                auto [row, slot] = liveSet.findSlot (id);
+                if (generation != retempoGeneration || slot == nullptr || ! slot->playing || playable == nullptr
+                    || playable == slot->playingClip || slot->id == overdubSlotId)
+                    return;
+
+                // The same point in the loop as now, at the new length: it carries on in time.
+                const auto now = LoopPlayer::blockClock.load();
+                auto deviceLength = [this] (const LoopClipPtr& c)
+                {
+                    return c == nullptr || c->sampleRate <= 0.0 ? 0.0 : c->data.getNumSamples() * currentSampleRate / c->sampleRate;
+                };
+                const double oldLength = deviceLength (slot->playingClip), newLength = deviceLength (playable);
+                if (slot->anchor >= 0 && slot->anchor < now && oldLength > 0.0 && newLength > 0.0)
+                {
+                    const double into = std::fmod ((double) (now - slot->anchor), oldLength) / oldLength;
+                    slot->anchor = now - (juce::int64) std::llround (into * newLength);
+                }
+                engineFor (*row).stopLoop (slot->id, 0.02);
+                engineFor (*row).startLoop (slot->id, playable, 0.02, dbToGain (slot->volumeDb), slot->anchor);
+                slot->playingClip = playable;
+            });
+        }
+}
+
+void MainComponent::setFollowsTempo (Row& row, Slot& slot, bool follow)
+{
+    if (! follow)
+    {
+        slot.beats = 0.0;
+        withClip (slot, [this, id = slot.id] (LoopClipPtr base)
+        {
+            if (auto [r, s] = liveSet.findSlot (id); s != nullptr && base != nullptr)
+                swapPlayingClip (*r, *s, base);
+        });
+        infoMessage = (slot.label.isNotEmpty() ? slot.label : slot.file.getFileNameWithoutExtension()) + " keeps its own tempo";
+        saveSession();
+        return;
+    }
+
+    juce::ignoreUnused (row);
+    withClip (slot, [this, id = slot.id] (LoopClipPtr base)
+    {
+        auto [r, s] = liveSet.findSlot (id);
+        if (s == nullptr || base == nullptr)
+            return;
+
+        // Its length in beats: from a BPM in its name, else the nearest whole number of bars at this tempo.
+        const double seconds = base->data.getNumSamples() / base->sampleRate;
+        double beats = 0.0;
+        if (const double named = TempoGuess::fromName (s->file.getFileNameWithoutExtension()); named > 0.0)
+            beats = std::round (seconds * named / 60.0);
+        if (beats < 1.0)
+        {
+            const auto fit = TempoGuess::nearest (seconds, liveSet.bpm, liveSet.beatsPerBar);
+            beats = fit.bars > 0 ? (double) (fit.bars * liveSet.beatsPerBar) : std::round (seconds * liveSet.bpm / 60.0);
+        }
+        s->beats = juce::jmax (1.0, beats);
+        swapPlayingClip (*r, *s, base);
+        const auto bars = s->beats / liveSet.beatsPerBar;
+        infoMessage = (s->label.isNotEmpty() ? s->label : s->file.getFileNameWithoutExtension()) + " follows the tempo: "
+                    + (std::abs (bars - std::round (bars)) < 0.01 ? juce::String ((int) std::round (bars)) + (bars == 1.0 ? " bar" : " bars")
+                                                                  : juce::String ((int) s->beats) + " beats")
+                    + " at any BPM";
+        updateRowViews();
+        saveSession();
+    });
 }
 
 void MainComponent::showSampleEditor (int row, int slot)
@@ -5831,6 +6023,28 @@ void MainComponent::dubPressed()
     {
         errorMessage = "Play the loop you want to overdub (or choose \"Overdub on this loop\" from its menu)";
         return;
+    }
+
+    // A loop playing stretched to the tempo: the stretched version becomes its audio, so what's
+    // overdubbed is what's heard (it lasts the same beats, so it still follows the tempo).
+    if (followsTempo (*slot) && slot->playingClip != nullptr
+        && slot->playingClip != (slot->liveClip != nullptr ? LoopClipPtr (slot->liveClip) : LoopClipPtr()))
+    {
+        auto cached = clipCache.find (clipKey (*slot));
+        if (cached != clipCache.end() && cached->second != slot->playingClip)
+        {
+            if (std::abs (slot->playingClip->sampleRate - currentSampleRate) > 1.0)
+            {
+                errorMessage = "Overdub needs a loop at the interface's sample rate ("
+                             + juce::String (currentSampleRate / 1000.0, 1) + " kHz)";
+                return;
+            }
+            auto conformed = std::make_shared<LoopClip> (*slot->playingClip);
+            conformed->file = slot->file;
+            slot->liveClip = conformed;
+            cached->second = conformed;
+            swapPlayingClip (*row, *slot, conformed);
+        }
     }
 
     if (slot->liveClip == nullptr)
@@ -5989,6 +6203,7 @@ void MainComponent::stopOverdubbing()
     }
 
     overdubSlotId = -1;
+    scheduleRetempo();
 }
 
 void MainComponent::undoPressed()
@@ -6537,7 +6752,7 @@ void MainComponent::startLoop (int row, int slot, bool fadeOutOthers, double sec
     s.loading = true;
     updateRowViews();
 
-    withClip (s, [this, id, request, fadeOutOthers, seconds] (LoopClipPtr clip)
+    withPlayableClip (s, [this, id, request, fadeOutOthers, seconds] (LoopClipPtr clip)
     {
         auto [r, sl] = liveSet.findSlot (id);
         if (sl == nullptr || sl->request != request)
@@ -6557,6 +6772,7 @@ void MainComponent::startLoop (int row, int slot, bool fadeOutOthers, double sec
 
             // Anchor to the start, so an overdub later lines up with this playback.
             sl->anchor = startAt;
+            sl->playingClip = clip;
             if (engineFor (*r).startLoop (id, clip, seconds, dbToGain (sl->volumeDb), sl->anchor, startAt))
                 sl->playing = true;
             else

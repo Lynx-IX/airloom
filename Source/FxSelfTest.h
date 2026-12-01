@@ -27,6 +27,7 @@
 #include "MidiClock.h"
 #include "LinkSync.h"
 #include "CueMix.h"
+#include "TimeStretch.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2335,6 +2336,47 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- Loops that follow the tempo ----
+        {
+            // Two bars of a 440 Hz tone at 120 BPM (4 s), stretched to 100 BPM (4.8 s).
+            const double sr = 48000.0;
+            LoopClip tone;
+            tone.sampleRate = sr;
+            tone.data.setSize (2, 192000);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 192000; ++i)
+                    tone.data.setSample (ch, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 440.0 * i / sr));
+
+            const int target = TimeStretch::lengthFor (8.0, 100.0, sr);
+            const auto slower = TimeStretch::stretchLoop (tone, target);
+            int crossings = 0;
+            float biggestStep = 0.0f, level = 0.0f;
+            if (slower != nullptr)
+            {
+                const float* d = slower->data.getReadPointer (0);
+                const int n = slower->data.getNumSamples();
+                for (int i = 1; i < n; ++i)
+                {
+                    if ((d[i - 1] < 0.0f) != (d[i] < 0.0f))
+                        ++crossings;
+                    biggestStep = juce::jmax (biggestStep, std::abs (d[i] - d[i - 1]));
+                }
+                biggestStep = juce::jmax (biggestStep, std::abs (d[0] - d[n - 1]));   // and the wrap
+                level = slower->data.getRMSLevel (0, n / 4, n / 2);
+            }
+            const double pitch = slower != nullptr ? crossings / 2.0 / (slower->data.getNumSamples() / sr) : 0.0;
+            check (slower != nullptr && slower->data.getNumSamples() == target && std::abs (pitch - 440.0) < 4.0 && level > 0.25f,
+                   "A two-bar loop at 120 BPM stretched to 100 BPM lasts two bars there (" + juce::String (target / sr, 2)
+                       + " s) at the same pitch (" + juce::String (pitch, 1) + " Hz)");
+            // One sample of a 440 Hz sine at 48 kHz moves up to 0.029; a step much bigger is a click.
+            check (slower != nullptr && biggestStep < 0.08f,
+                   "The stretched loop wraps from its end to its start without a click (step " + juce::String (biggestStep, 3) + ")");
+
+            check (TimeStretch::beatsIn (192000, sr, 120.0) == 8.0 && TimeStretch::beatsIn (190000, sr, 120.0) == 8.0
+                       && TimeStretch::beatsIn (150000, sr, 120.0) == 0.0,
+                   "A recorded loop's beats: 4 s at 120 BPM is 8 beats; a length nowhere near whole beats doesn't follow the tempo");
         }
 
         // ---- The cue output: click, preview, main mix ----

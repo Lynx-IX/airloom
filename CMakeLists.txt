@@ -1,6 +1,6 @@
 ﻿cmake_minimum_required(VERSION 3.22)
 
-project(LiveRig VERSION 0.9.22 LANGUAGES C CXX)
+project(LiveRig VERSION 0.9.23 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,7 +36,8 @@ target_sources(LiveRig PRIVATE
     Source/Looper.cpp
     Source/InstrumentChannel.cpp
     Source/MidiMap.cpp
-    Source/LinkSync.cpp)
+    Source/LinkSync.cpp
+    Source/TimeStretch.cpp)
 
 # Ableton Link (tempo and bar phase over the network): Ableton's library, a fixed release fetched
 # from GitHub (GPLv2+, used here under the GPLv3, which the AGPLv3 can combine with). Only its
@@ -50,6 +51,14 @@ FetchContent_Declare(link
     SOURCE_SUBDIR do-not-build)   # not its own project: just the sources
 FetchContent_MakeAvailable(link)
 include(${link_SOURCE_DIR}/AbletonLinkConfig.cmake)
+
+# Signalsmith Stretch (MIT): stretches loops to a new tempo without changing their pitch. A fixed
+# release, header-only; TimeStretch.cpp is the one file that includes it.
+FetchContent_Declare(signalsmith-stretch
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+    GIT_TAG 1.4.0
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(signalsmith-stretch)
 
 target_compile_definitions(LiveRig PRIVATE
     JUCE_WEB_BROWSER=0
@@ -70,6 +79,7 @@ target_link_libraries(LiveRig
     PRIVATE
         AirloomData
         Ableton::Link
+        signalsmith-stretch
         juce::juce_audio_utils
         juce::juce_audio_formats
         juce::juce_audio_devices

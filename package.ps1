@@ -53,6 +53,7 @@ New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item $exe $folder
 Copy-Item (Join-Path $project "Packaging\How to install.txt") $folder
 Copy-Item (Join-Path $project "LICENSE") (Join-Path $folder "LICENSE.txt")
+Copy-Item (Join-Path $project "Packaging\THIRD-PARTY-NOTICES.txt") $folder
 
 if ($Sign) {
     Invoke-Expression "$Sign `"$(Join-Path $folder 'Airloom.exe')`""

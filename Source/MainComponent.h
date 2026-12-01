@@ -429,6 +429,18 @@ private:
     // Clip loading: clips are read in the background and kept in memory. A
     // smoothed (seamless-loop) version is cached separately from the plain one.
     void withClip (const Slot& slot, std::function<void (LoopClipPtr)> then);
+
+    // Following the tempo: 'base' as the slot plays it at the current BPM (stretched to its beats,
+    // in the background the first time), then 'then' on the message thread.
+    static bool followsTempo (const Slot& s)   { return s.beats > 0.0 && ! s.oneShot; }
+    void withPlayable (const Slot& slot, LoopClipPtr base, std::function<void (LoopClipPtr)> then);
+    void withPlayableClip (const Slot& slot, std::function<void (LoopClipPtr)> then);   // withClip, then withPlayable
+    void scheduleRetempo();      // a moment after the BPM settles, loops that follow it are stretched to it
+    void retempoPlaying();
+    void setFollowsTempo (Row& row, Slot& slot, bool follow);
+    std::map<juce::String, LoopClipPtr> stretchCache;
+    std::map<juce::String, std::vector<std::function<void (LoopClipPtr)>>> pendingStretches;
+    int retempoGeneration = 0;
     void clipLoaded (const juce::String& key, LoopClipPtr clip, const juce::String& error);
     void preloadAll();
     void trimCache (const juce::String& keep, size_t budget);

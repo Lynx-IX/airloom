@@ -438,6 +438,8 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
             se->setAttribute ("oneShot", s.oneShot);
             se->setAttribute ("volume", s.volumeDb);
             se->setAttribute ("smooth", s.smoothSeconds);
+            if (s.beats > 0.0)
+                se->setAttribute ("beats", s.beats);
             se->setAttribute ("reverse", s.reverse);
             if (s.shape.isSet())
             {
@@ -688,6 +690,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
             s.oneShot = se->getBoolAttribute ("oneShot");
             s.volumeDb = se->getDoubleAttribute ("volume", 0.0);
             s.smoothSeconds = se->getDoubleAttribute ("smooth", 0.0);
+            s.beats = juce::jmax (0.0, se->getDoubleAttribute ("beats", 0.0));
             s.reverse = se->getBoolAttribute ("reverse");
             s.shape = { juce::jmax (0.0, se->getDoubleAttribute ("trimStart")), juce::jmax (0.0, se->getDoubleAttribute ("trimEnd")),
                         juce::jmax (0.0, se->getDoubleAttribute ("fadeIn")), juce::jmax (0.0, se->getDoubleAttribute ("fadeOut")),

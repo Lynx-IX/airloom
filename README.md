@@ -639,13 +639,27 @@ outputs 1-2. In it:
 On a MOTU M4, outputs 3-4 are **LINE OUT 3 and 4** on the back (its headphone socket plays 1-2): use a small mixer or
 headphone amp there, or an adapter from the two jacks to a 3.5 mm socket. An interface with only two outputs has no cue.
 
+## Loops that follow the tempo
+
+Loops you record follow the tempo: change the BPM (type it, TAP, Link, MIDI clock) and each one is stretched to last
+the same bars at the new tempo, at the same pitch, carrying on from where it was. The stretched copy is made in the
+background a moment after the tempo settles, so playing it costs no more than any other loop.
+
+- **Samples** keep their own tempo until you choose **Follow the tempo** in a channel's menu: its length in bars comes
+  from a BPM in its file name, or else the nearest whole number of bars at the current tempo. Choose it again to
+  turn it off. One-shots always play as they are.
+- **Overdubbing** a stretched loop makes the stretched version its audio first, so what you play lines up with what
+  you hear. It still follows the tempo afterwards.
+- Stretching works best within about 20% of a loop's own tempo; much further, drums soften and pads smear.
+- Older recordings (before 0.9.23) keep their own tempo until you choose Follow the tempo.
+
 ## Sync with other apps (Ableton Link)
 
 **Settings > Sync > Ableton Link** joins a Link session on the same network (wired or Wi-Fi): Ableton Live, Bitwig,
 many iPad and phone apps, and other Link software. With others in the session, Airloom follows its tempo and its bar -
 new loops and recordings land on the shared bar - and tempo changed in Airloom (typing it, TAP, a first loop) goes to the
-others. Alone, Airloom keeps its own tempo. Loops already playing keep their own timing (Airloom doesn't stretch audio),
-so it's best to join before starting loops. The first time, Windows may ask whether Airloom may use the network: allow it
+others. Alone, Airloom keeps its own tempo. Loops that follow the tempo are stretched to the session's; the rest keep their own timing,
+so it's best to join before starting those. The first time, Windows may ask whether Airloom may use the network: allow it
 on private networks. Settings > Sync shows how many other apps are in the session.
 
 ## Sync with other apps and gear (MIDI clock)

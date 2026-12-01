@@ -45,6 +45,7 @@ struct LiveSet
         double smoothSeconds = 0.0;    // > 0: blend the end into the start so a non-loop repeats seamlessly
         bool reverse = false;          // play the sample backwards
         SampleShape shape;             // trim, fades and gain (Edit sample...)
+        double beats = 0.0;            // > 0: it follows the tempo, lasting this many beats at any BPM
         FxSettings fx;                 // this channel's own effects, before the row's
         juce::String uid = newUid();   // what MIDI assignments refer to
 
@@ -55,6 +56,7 @@ struct LiveSet
         int request = 0;               // discards loads superseded by a newer click
         juce::uint32 flashUntil = 0;   // a one-shot is sounding until this time
         juce::int64 anchor = -1;       // clock time the playing loop is phase-locked to
+        LoopClipPtr playingClip;       // what it's playing (stretched to the tempo, if it follows it)
         std::shared_ptr<LoopClip> liveClip;   // editable audio once overdubbed
         std::shared_ptr<LoopClip> undoClip;   // the audio before the last overdub
     };
