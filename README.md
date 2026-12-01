@@ -604,6 +604,13 @@ is typical. Some drivers set the buffer in their own window - **Control Panel** 
 An ASIO driver usually lets one program use the interface at a time, so close other music software first. Airloom
 remembers the choice, and if the interface is unplugged it waits for it and reopens it the same way.
 
+## Inputs on another interface
+
+Each input strip remembers the name its interface gives its input, as well as the number. If a set opens with the
+inputs listed differently (another driver, another order), a strip moves back to its input by name, and a message says
+so. On another interface altogether - a laptop's mic, a friend's interface - a message names the strips to check:
+click an input's name to pick its source. It's said once; after that the new inputs are remembered.
+
 ## When the interface isn't there
 
 If the audio interface Airloom used last time isn't connected when it starts, Airloom doesn't quietly switch to the

@@ -2308,6 +2308,34 @@ namespace FxSelfTest
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
         }
 
+        // ---- Input strips on another interface ----
+        {
+            LiveSet set;
+            set.inputs.resize (3);
+            set.inputs[0].name = "Mic";      set.inputs[0].channel = 0;
+            set.inputs[1].name = "Synth";    set.inputs[1].channel = 2;  set.inputs[1].stereo = true;
+            set.inputs[2].name = "Guitar";   set.inputs[2].channel = 1;
+            const juce::StringArray motu { "Mic/Line 1", "Mic/Line 2", "Line 3", "Line 4" };
+            const auto first = set.matchInputs (motu);   // first time: names remembered, nothing said
+            const bool remembered = set.inputs[0].channelName == "Mic/Line 1" && set.inputs[1].channelName == "Line 3";
+
+            // The same interface, inputs listed in another order.
+            const juce::StringArray reordered { "Line 3", "Line 4", "Mic/Line 1", "Mic/Line 2" };
+            const auto again = set.matchInputs (reordered);
+            const bool movedRight = set.inputs[0].channel == 2 && set.inputs[1].channel == 0 && set.inputs[2].channel == 3
+                                 && again.moved.size() == 3 && again.unmatched.isEmpty();
+
+            // Another interface altogether: said once, then quiet.
+            const juce::StringArray laptop { "Microphone Array 1", "Microphone Array 2" };
+            const auto other = set.matchInputs (laptop);
+            const auto quiet = set.matchInputs (laptop);
+
+            check (first.moved.isEmpty() && first.unmatched.isEmpty() && first.changed.size() == 3 && remembered && movedRight
+                       && other.unmatched.size() == 3 && other.unmatched[0] == "Mic (was on Mic/Line 1)" && quiet.changed.isEmpty(),
+                   "Input strips follow their inputs by name (same interface, other order: moved), and another interface's "
+                   "are pointed out once (" + other.unmatched.joinIntoString ("; ") + ")");
+        }
+
         // ---- MIDI travels with the set ----
         {
             // At home: the set's loop fader, and the rig's instrument fader, mute and REC.

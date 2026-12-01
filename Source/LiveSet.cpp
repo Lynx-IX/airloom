@@ -233,6 +233,43 @@ std::map<juce::String, juce::File> LiveSet::findMoved (const juce::Array<juce::F
     return found;
 }
 
+LiveSet::InputCheck LiveSet::matchInputs (const juce::StringArray& names)
+{
+    InputCheck result;
+    if (names.isEmpty())
+        return result;   // no interface open: nothing to compare with
+
+    for (int i = 0; i < (int) inputs.size(); ++i)
+    {
+        auto& in = inputs[(size_t) i];
+        const auto now = juce::isPositiveAndBelow (in.channel, names.size()) ? names[in.channel] : juce::String();
+        if (in.channelName.isEmpty() || now == in.channelName)
+        {
+            if (now != in.channelName)
+            {
+                in.channelName = now;   // first time it's seen: just remember it
+                result.changed.add (i);
+            }
+            continue;
+        }
+
+        // Its input has another name here: the one it had, wherever it is now (with room for a pair).
+        const int found = names.indexOf (in.channelName);
+        if (found >= 0 && (! in.stereo || found + 1 < names.size()))
+        {
+            in.channel = found;
+            result.moved.add (in.name + ": " + in.channelName);
+        }
+        else
+        {
+            result.unmatched.add (in.name + " (was on " + in.channelName + ")");
+            in.channelName = now;   // so it's said once, not every time
+        }
+        result.changed.add (i);
+    }
+    return result;
+}
+
 juce::String LiveSet::encode (const juce::File& f, const juce::File& baseFolder)
 {
     if (f == juce::File())
@@ -429,6 +466,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         ie->setAttribute ("group", in.group);
         ie->setAttribute ("order", in.order);
         ie->setAttribute ("channel", in.channel);
+        ie->setAttribute ("channelName", in.channelName);
         ie->setAttribute ("stereo", in.stereo);
         ie->setAttribute ("fader", in.faderDb);
         ie->setAttribute ("mute", in.muted);
@@ -664,6 +702,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         {
             in.channel = juce::jlimit (0, maxDeviceInputs - 1, ie->getIntAttribute ("channel"));
             in.stereo = ie->getBoolAttribute ("stereo");
+            in.channelName = ie->getStringAttribute ("channelName");
         }
         else
         {

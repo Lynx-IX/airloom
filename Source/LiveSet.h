@@ -82,6 +82,7 @@ struct LiveSet
     {
         juce::String name;
         int channel = 0;               // the interface input it takes (0 = input 1)
+        juce::String channelName;      // what the interface called it, to find it again on another interface
         bool stereo = false;           // true: that input and the next, as a stereo pair
         double faderDb = 0.0;
         bool muted = false;
@@ -253,6 +254,13 @@ struct LiveSet
 
     // Points every reference to an old path (full path name) at its new file.
     void relocate (const std::map<juce::String, juce::File>& moved);
+
+    // Checks the input strips against the interface's inputs (its names for them, in order): a strip
+    // whose input now has another name moves to the input with its old name, if there is one, else
+    // it's reported (another interface: its input needs picking). Strips remember the names they
+    // find, so the next check is quiet. Returns "Mic: In 3" for moved ones, "Mic (was In 1)" for the rest.
+    struct InputCheck { juce::StringArray moved, unmatched; juce::Array<int> changed; };
+    InputCheck matchInputs (const juce::StringArray& deviceInputNames);
 
     // Where samples that aren't at their saved paths are now, e.g. on another computer: the same
     // place under this computer's user folder (C:\Users\<someone else>\...), or a file of the same

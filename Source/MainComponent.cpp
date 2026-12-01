@@ -683,6 +683,29 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
 
     repaint();
     openAllInputChannels();
+    checkInputChannels();
+}
+
+void MainComponent::checkInputChannels()
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr || restoring)
+        return;
+
+    const auto check = liveSet.matchInputs (device->getInputChannelNames());
+    for (const int i : check.changed)
+        if (i < (int) inputEngines.size())
+            applyInput (i);
+    if (check.changed.isEmpty())
+        return;
+
+    if (! check.unmatched.isEmpty())
+        errorMessage = "Check the inputs on this interface: " + check.unmatched.joinIntoString (", ")
+                     + " - click an input's name to pick its source";
+    else if (! check.moved.isEmpty())
+        infoMessage = "Inputs moved to match this interface - " + check.moved.joinIntoString (", ");
+    updateSourceStrips();
+    saveSession();
 }
 
 void MainComponent::openAllInputChannels()
@@ -2255,6 +2278,7 @@ void MainComponent::loadSet (const juce::XmlElement& xml, const juce::File& base
         infoMessage = juce::String (relinked) + (relinked == 1 ? " sample was" : " samples were") + " found in a new place and relinked";
 
     restoring = false;
+    checkInputChannels();
     undoStack.clear();
     redoStack.clear();
     committed = {};
