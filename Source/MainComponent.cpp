@@ -4,6 +4,7 @@
 #include "GroupLayout.h"
 #include "AppFolder.h"
 #include "MemoryBudget.h"
+#include "SavedAudio.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
 #include "MemoryStats.h"
@@ -454,6 +455,7 @@ MainComponent::MainComponent()
     sceneBar.onBarMenu = [this] { showSceneBarMenu(); };
 
     addChildComponent (alertBanner);
+    alertBanner.onClick = [this] { useAnotherAudioDevice(); };
     addChildComponent (countInOverlay);
     startedMs = juce::Time::getMillisecondCounter();
     setStageMode (settings.getUserSettings()->getBoolValue ("stageMode", false));
@@ -493,10 +495,41 @@ void MainComponent::openAudioDevice()
     // Every interface input is opened (see openAllInputChannels), so any input strip can use any of them.
     // With no saved choice this opens the Windows default device.
     std::unique_ptr<juce::XmlElement> saved (settings.getUserSettings()->getXmlValue ("audioDevice"));
+
+    // The interface from last time: if it isn't connected, it's waited for (see changeListenerCallback)
+    // rather than JUCE's fallback, this computer's own speakers and mic - with monitoring on, feedback.
+    if (const auto choice = SavedAudio::read (saved.get()); choice.isSet())
+    {
+        lastDeviceType = choice.type;
+        lastDeviceName = choice.name;
+        lastSetup = choice.setup;
+        missingAtStart = true;   // until it's seen open
+    }
     setAudioChannels (LiveSet::maxDeviceInputs, 2, saved.get());
 
     deviceManager.addChangeListener (this);
     changeListenerCallback (&deviceManager);
+}
+
+void MainComponent::useAnotherAudioDevice()
+{
+    // Another device (often this computer's own mic and speakers): no input is heard until it's
+    // switched on again, so nothing can feed back.
+    int monitored = 0;
+    for (int i = 0; i < (int) liveSet.inputs.size(); ++i)
+        if (liveSet.inputs[(size_t) i].monitor)
+        {
+            liveSet.inputs[(size_t) i].monitor = false;
+            applyInput (i);
+            ++monitored;
+        }
+    if (monitored > 0)
+    {
+        infoMessage = "Input monitoring is off - press MON on an input when you're set up";
+        saveSession();
+    }
+    missingAtStart = false;
+    showDeviceSettings();
 }
 
 void MainComponent::showDeviceSettings()
@@ -615,6 +648,7 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
 
     if (device != nullptr && lostDeviceName.isEmpty())
     {
+        missingAtStart = false;
         lastDeviceName = device->getName();
         lastDeviceType = deviceManager.getCurrentAudioDeviceType();
         lastSetup = deviceManager.getAudioDeviceSetup();
@@ -641,8 +675,11 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
             settings.getUserSettings()->setValue ("audioDevice", xml.get());
 
     alertBanner.setMessage (lostDeviceName.isEmpty() ? juce::String()
-        : "AUDIO INTERFACE LOST: " + lostDeviceName + ".  Check its cable and power - Airloom reconnects by itself "
-          "the moment it's back, and the loops carry on from where they stopped.");
+        : missingAtStart
+            ? "AUDIO INTERFACE NOT CONNECTED: " + lostDeviceName + ".  Plug it in and Airloom starts with it - "
+              "or click here to use this computer's own audio (input monitoring goes off first)."
+            : "AUDIO INTERFACE LOST: " + lostDeviceName + ".  Check its cable and power - Airloom reconnects by itself "
+              "the moment it's back, and the loops carry on from where they stopped.  (Click to choose another device.)");
 
     repaint();
     openAllInputChannels();

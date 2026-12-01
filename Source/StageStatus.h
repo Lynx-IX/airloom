@@ -84,6 +84,14 @@ private:
 class AlertBanner : public juce::Component
 {
 public:
+    std::function<void()> onClick;   // e.g. to choose another audio device
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (e.mouseWasClicked() && onClick)
+            onClick();
+    }
+
     void setMessage (const juce::String& newMessage)
     {
         if (newMessage != message)

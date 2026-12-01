@@ -596,6 +596,14 @@ is typical. Some drivers set the buffer in their own window - **Control Panel** 
 An ASIO driver usually lets one program use the interface at a time, so close other music software first. Airloom
 remembers the choice, and if the interface is unplugged it waits for it and reopens it the same way.
 
+## When the interface isn't there
+
+If the audio interface Airloom used last time isn't connected when it starts, Airloom doesn't quietly switch to the
+computer's own speakers and mic (with an input's monitoring on, that can feed back). A red banner says *AUDIO INTERFACE
+NOT CONNECTED*; plug it in and Airloom starts with it. To play on the computer's own audio instead, click the banner:
+input monitoring goes off (press MON again when you're set up) and Settings > Audio opens. Unplugged mid-set, it's the
+same banner (*AUDIO INTERFACE LOST*): Airloom waits and reconnects by itself.
+
 ## Memory
 
 Samples and loops stay loaded after they stop, so pressing them again is instant - up to a quarter of the computer's

@@ -25,6 +25,7 @@
 #include "SoftTakeover.h"
 #include "UpdateCheck.h"
 #include "MemoryBudget.h"
+#include "SavedAudio.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -2302,6 +2303,17 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- The interface from last time ----
+        {
+            auto xml = juce::parseXML (R"(<DEVICESETUP deviceType="ASIO" audioOutputDeviceName="MOTU M Series" audioInputDeviceName="MOTU M Series" audioDeviceRate="48000.0" audioDeviceBufferSize="128" audioDeviceInChans="1111" audioDeviceOutChans="11"/>)");
+            const auto choice = SavedAudio::read (xml.get());
+            check (choice.isSet() && choice.type == "ASIO" && choice.name == "MOTU M Series" && choice.setup.bufferSize == 128
+                       && choice.setup.sampleRate == 48000.0 && choice.setup.inputChannels.countNumberOfSetBits() == 4
+                       && ! choice.setup.useDefaultInputChannels,
+                   "Startup knows the interface from last time (ASIO, MOTU M Series, 128 samples, 4 inputs) to wait for it");
+            check (! SavedAudio::read (nullptr).isSet(), "First start, nothing saved: the computer's default device, nothing to wait for");
         }
 
         // ---- Memory ----
