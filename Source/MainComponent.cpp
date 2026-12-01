@@ -5197,6 +5197,8 @@ void MainComponent::collectFinishedTake()
         beatAnchor = slot.anchor;   // the beat grid starts with the first loop
 
     dubTargetId = slot.id;
+    if (looper.reachedLimit())
+        tempoNote << " - it reached the most one take can hold, so it stopped there";
     infoMessage = made.joinIntoString (", ") + " recorded (" + formatTime (clip->data.getNumSamples() / sr) + ")" + tempoNote
                 + (made.size() > 1 ? " - each on its own channel" : " - DUB to layer on top");
     updateRowViews();
@@ -5604,7 +5606,22 @@ void MainComponent::updateLooperStatus()
         status = "COUNT-IN  " + juce::String (juce::jmax (1, beatsLeft)) + "   - play on the next 1\nREC again to call it off";
     }
     else if (state == Looper::State::recording)
-        status = "RECORDING  " + formatTime (looper.getRecordedSeconds()) + "   " + barBeat + "\nfrom " + armed.joinIntoString (", ");
+    {
+        // The last half minute before the recording space runs out counts down, with a warning at 15 s.
+        const double left = looper.getMaxSeconds() - looper.getRecordedSeconds();
+        status = "RECORDING  " + formatTime (looper.getRecordedSeconds()) + "   " + barBeat
+               + (left <= 30.0 ? "   -   " + juce::String (juce::jmax (0, (int) std::ceil (left))) + " s LEFT" : juce::String())
+               + "\nfrom " + armed.joinIntoString (", ");
+        if (left > 30.0)
+            takeLimitWarned = false;
+        else if (left <= 15.0 && ! takeLimitWarned)
+        {
+            takeLimitWarned = true;
+            errorMessage = "Recording stops in 15 s - the most one take can hold with " + juce::String ((int) recordSources.size())
+                         + (recordSources.size() == 1 ? " source" : " sources") + " armed is " + formatTime (looper.getMaxSeconds())
+                         + ". Press STOP to choose where it ends.";
+        }
+    }
     else if (state == Looper::State::finishing)
         status = "Finishing the bar...   " + barBeat;
     else if (state == Looper::State::overdubbing)

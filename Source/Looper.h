@@ -34,7 +34,7 @@ public:
 
     // How many stereo tracks the next recording has. Only while idle (not recording or
     // waiting). They share the memory one track had: the longest take is maxSeconds / tracks,
-    // but at least a minute.
+    // but at least two minutes.
     void setTracks (int tracks);
     int getTracks() const   { return take.getNumChannels() / 2; }
 
@@ -57,6 +57,12 @@ public:
 
     State getState() const              { return (State) state.load(); }
     double getRecordedSeconds() const   { return juce::jmax (0, length.load() - leadIn.load()) / sampleRate; }
+
+    // The longest take the recording space holds now, and whether the last take ran into it
+    // (it then finished there by itself, keeping what was recorded).
+    double getMaxSeconds() const        { return juce::jmax (0, take.getNumSamples() - seamSamples - leadIn.load()) / sampleRate; }
+    bool reachedLimit() const           { return hitLimit.load(); }
+    static constexpr double minSecondsPerTrack = 120.0;
     juce::int64 getTakeStart() const    { return takeStart; }
 
     // Copies out a finished take, ready to loop: exactly 'loopLength' samples, with
@@ -89,6 +95,7 @@ private:
     juce::int64 listenGridStart = 0;
     double listenGridUnit = 0.0, listenEarly = 0.0;
     std::atomic<int> leadIn { 0 };                 // samples at the take's start that come before the loop (a pickup)
+    std::atomic<bool> hitLimit { false };
 
     std::shared_ptr<LoopClip> dubClip;             // keeps the overdub target alive (message thread)
     std::atomic<LoopClip*> dubTarget { nullptr };

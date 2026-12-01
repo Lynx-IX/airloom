@@ -272,6 +272,9 @@ The looper controls (REC, DUB, UNDO, loop length and status) sit in the middle o
   **Match first loop** (every new loop is a whole multiple of the first, so they never drift apart).
 - The loop seam is blended using a moment of audio recorded just past the end, so loops repeat without a click
   and keep their exact length.
+- **How long a take can be:** 5 minutes with one source armed; with several, at least 2 minutes each. In the last
+  30 seconds the status counts down (*20 s LEFT*), a message warns at 15 s, and at the limit the take stops by itself and
+  is kept as a loop.
 - Every take is saved as a WAV straight away (in `%APPDATA%\Airloom\Recordings`), so it survives a restart; saving
   the set gathers takes into the set folder like any other sample. Overdubs are written after each pass.
 - REC, DUB, UNDO and the ARM buttons are all MIDI-learnable (right-click), e.g. for a foot switch.

@@ -96,6 +96,7 @@ private:
     juce::AudioDeviceManager::AudioDeviceSetup lastSetup;
     juce::String lostDeviceName;                   // set while waiting for it to come back
     bool missingAtStart = false;                   // the saved interface hasn't been seen since starting
+    bool takeLimitWarned = false;                  // the 15 s warning before a take runs out has been given
     void useAnotherAudioDevice();                  // the banner clicked: monitoring off, then Settings > Audio
     juce::uint32 lastRecoveryTry = 0;
     std::atomic<juce::uint32> lastCallbackMs { 0 };   // when the audio thread last ran

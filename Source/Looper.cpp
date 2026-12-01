@@ -17,7 +17,7 @@ void Looper::setTracks (int tracks)
     if (tracks == getTracks() || getState() != State::idle || startRequested)
         return;
 
-    const double seconds = juce::jmax (60.0, maxTakeSeconds / tracks);
+    const double seconds = juce::jmax (minSecondsPerTrack, maxTakeSeconds / tracks);
     take.setSize (2 * tracks, (int) (sampleRate * seconds) + seamSamples);
 }
 
@@ -164,6 +164,7 @@ void Looper::process (const juce::AudioBuffer<float>& bus, int numSamples, juce:
             stopRequested = false;
             length = loopLength = 0;
             leadIn = 0;
+            hitLimit = false;
             targetLength = 0;
             takeStart = clock + skip;
             state = (int) State::recording;
@@ -204,7 +205,10 @@ void Looper::process (const juce::AudioBuffer<float>& bus, int numSamples, juce:
         if (current == State::finishing && length >= targetLength)
             state = (int) State::finished;
         else if (current == State::recording && length >= limit)
+        {
+            hitLimit = true;
             finishAt (limit - leadIn.load());   // reached the maximum length
+        }
         return;
     }
 
@@ -301,6 +305,7 @@ void Looper::listen (const juce::AudioBuffer<float>& bus, int numSamples, juce::
     }
 
     stopRequested = false;
+    hitLimit = false;
     leadIn = (int) juce::jmax ((juce::int64) 0, line - from);
     takeStart = line;
     loopLength = 0;

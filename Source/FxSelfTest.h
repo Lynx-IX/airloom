@@ -2370,6 +2370,34 @@ namespace FxSelfTest
                    "Update check: other tags and bad replies are ignored");
         }
 
+        // ---- A take that runs into the recording limit ----
+        {
+            Looper short10;
+            short10.prepare (48000.0, 10.0);
+            const double max = short10.getMaxSeconds();
+            juce::AudioBuffer<float> bus (2, 480);
+            bus.clear();
+            short10.startRecording (-1);
+            bool finishedByItself = false;
+            for (juce::int64 clock = 0; clock < 48000 * 12; clock += 480)
+            {
+                short10.process (bus, 480, clock, 0);
+                if (short10.getState() == Looper::State::finished) { finishedByItself = true; break; }
+            }
+            juce::AudioBuffer<float> take;
+            juce::int64 start = 0;
+            const bool kept = short10.collectTake (take, start);
+            check (finishedByItself && kept && short10.reachedLimit() && std::abs (take.getNumSamples() / 48000.0 - max) < 0.01 && max > 9.9,
+                   "A take that reaches the limit stops by itself, keeps what was recorded (" + juce::String (take.getNumSamples() / 48000.0, 2)
+                       + " s) and says so");
+
+            Looper four;
+            four.prepare (48000.0);
+            four.setTracks (4);
+            check (four.getTracks() == 4 && four.getMaxSeconds() > 119.0, "With four sources armed, each can record two minutes ("
+                       + juce::String (four.getMaxSeconds(), 1) + " s)");
+        }
+
         // ---- Recording from the first note ----
         {
             // A 1-second bar, beat 0.25 s. The "note" is a burst at soundAt; optionally a tail rings first.
