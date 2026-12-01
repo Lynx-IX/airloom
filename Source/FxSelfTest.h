@@ -24,6 +24,7 @@
 #include "SettingsPanel.h"
 #include "SoftTakeover.h"
 #include "UpdateCheck.h"
+#include "MemoryBudget.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -2301,6 +2302,20 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- Memory ----
+        {
+            const size_t mb = 1024 * 1024;
+            check (MemoryBudget::loopCacheBytes (4096) == 1024 * mb && MemoryBudget::loopCacheBytes (32768) == 2048 * mb
+                       && MemoryBudget::loopCacheBytes (1024) == 512 * mb,
+                   "Loaded audio kept in memory: a quarter of the computer's (1 GB on 4 GB), at most 2 GB, at least 512 MB");
+            const juce::uint64 gb = 1024ull * 1024 * 1024;
+            check (MemoryBudget::isLow (gb / 2, 8 * gb) && ! MemoryBudget::isLow (2 * gb, 8 * gb) && MemoryBudget::isLow (300 * mb, 2 * gb)
+                       && ! MemoryBudget::isRecovered (gb, 8 * gb) && MemoryBudget::isRecovered (2 * gb, 8 * gb),
+                   "The low-memory warning comes under a tenth free (or 400 MB) and clears above a seventh, so it doesn't flicker");
+            check (MemoryBudget::describe (850 * mb, 6 * gb + gb / 5, 16 * gb) == "Memory: Airloom is using 850 MB  -  6.2 GB free of 16.0 GB",
+                   "The memory line reads: " + MemoryBudget::describe (850 * mb, 6 * gb + gb / 5, 16 * gb));
         }
 
         // ---- Update check ----

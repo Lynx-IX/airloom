@@ -393,7 +393,7 @@ private:
     void withClip (const Slot& slot, std::function<void (LoopClipPtr)> then);
     void clipLoaded (const juce::String& key, LoopClipPtr clip, const juce::String& error);
     void preloadAll();
-    void trimCache (const juce::String& keep);
+    void trimCache (const juce::String& keep, size_t budget);
 
     // Dialogs
     void askText (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> onOk);
@@ -497,7 +497,9 @@ private:
 
     std::map<juce::String, LoopClipPtr> clipCache;
     std::map<juce::String, std::vector<std::function<void (LoopClipPtr)>>> pendingLoads;
-    size_t cacheBytes = 0;
+    size_t cachedBytes() const;   // loaded audio in the cache, in bytes
+    juce::uint32 lastMemoryCheckMs = 0;
+    bool memoryLow = false;
 
     std::atomic<float> masterTarget { 1.0f };
     juce::SmoothedValue<float> masterGain;

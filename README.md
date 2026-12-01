@@ -596,6 +596,13 @@ is typical. Some drivers set the buffer in their own window - **Control Panel** 
 An ASIO driver usually lets one program use the interface at a time, so close other music software first. Airloom
 remembers the choice, and if the interface is unplugged it waits for it and reopens it the same way.
 
+## Memory
+
+Samples and loops stay loaded after they stop, so pressing them again is instant - up to a quarter of the computer's
+memory (between 512 MB and 2 GB); past that, the ones nothing is playing are let go. Point at the **CPU** meter to see how
+much Airloom is using and how much is free. If the computer runs low, a message says so and Airloom lets go of loaded
+samples nothing is playing; closing other programs helps.
+
 ## Updates
 
 Once a day, when it starts, Airloom asks GitHub (where its source code lives) for the latest version number - nothing

@@ -12,8 +12,17 @@ public:
 
     PerformanceMeter()
     {
-        setTooltip ("Audio CPU load and dropouts (clicks or gaps) since the last reset. Over about 70% or any "
-                    "dropouts: raise the buffer size in Settings > Audio, or use fewer reverbs and plug-ins. Click to reset.");
+        setTooltip (help);
+    }
+
+    // A line about memory under the help (shown on hover).
+    void setMemoryLine (const juce::String& line)
+    {
+        if (line != memoryLine)
+        {
+            memoryLine = line;
+            setTooltip (line.isEmpty() ? help : help + "\n\n" + line);
+        }
     }
 
     // 'cpu' is 0..1 (or more when overloaded); 'recentDropout' flashes the count red.
@@ -63,6 +72,9 @@ public:
     }
 
 private:
+    const juce::String help { "Audio CPU load and dropouts (clicks or gaps) since the last reset. Over about 70% or any "
+                              "dropouts: raise the buffer size in Settings > Audio, or use fewer reverbs and plug-ins. Click to reset." };
+    juce::String memoryLine;
     int shownPercent = -1, dropouts = 0;
     bool recent = false;
 };

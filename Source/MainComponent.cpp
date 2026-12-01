@@ -3,12 +3,15 @@
 #include "Theme.h"
 #include "GroupLayout.h"
 #include "AppFolder.h"
+#include "MemoryBudget.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
+#include "MemoryStats.h"
 
 namespace
 {
-    constexpr size_t cacheBudgetBytes = (size_t) 2 * 1024 * 1024 * 1024;   // 2 GB of loaded audio
+    // Loaded audio kept in memory: a quarter of the computer's, between 512 MB and 2 GB.
+    const size_t cacheBudgetBytes = MemoryBudget::loopCacheBytes (juce::SystemStats::getMemorySizeInMegabytes());
     constexpr int rowGap = GroupLayout::gap;
     const double smoothOptions[] = { 0.0, 0.5, 1.0, 2.0, 4.0, 8.0 };       // seconds; 0 = off
 
@@ -5117,7 +5120,6 @@ void MainComponent::collectFinishedTake()
         slot.liveClip = clip;
 
         clipCache[clipKey (slot)] = clip;
-        cacheBytes += clipBytes (clip);
 
         // All start together, phase-locked to when the performer played the first sample.
         slot.anchor = takeStart - roundTripLatency;
@@ -6327,12 +6329,11 @@ void MainComponent::clipLoaded (const juce::String& key, LoopClipPtr clip, const
     {
         errorMessage = error;
     }
-    else if (! callbacks.empty() || cacheBytes + clipBytes (clip) <= cacheBudgetBytes)
+    else if (! callbacks.empty() || cachedBytes() + clipBytes (clip) <= cacheBudgetBytes)
     {
         // Background preloads stop at the budget; anything actually pressed is always kept.
         clipCache[key] = clip;
-        cacheBytes += clipBytes (clip);
-        trimCache (key);
+        trimCache (key, cacheBudgetBytes);
     }
 
     for (auto& cb : callbacks)
@@ -6351,14 +6352,25 @@ void MainComponent::preloadAll()
                     withClip (s, nullptr);
 }
 
-void MainComponent::trimCache (const juce::String& keep)
+size_t MainComponent::cachedBytes() const
+{
+    // Counted afresh each time (it's a short list), so edits that swap a version never leave it off.
+    size_t total = 0;
+    for (const auto& [key, clip] : clipCache)
+        if (clip != nullptr)
+            total += clipBytes (clip);
+    return total;
+}
+
+void MainComponent::trimCache (const juce::String& keep, size_t budget)
 {
     // Drop clips nothing is playing until back under budget.
-    for (auto it = clipCache.begin(); it != clipCache.end() && cacheBytes > cacheBudgetBytes;)
+    size_t total = cachedBytes();
+    for (auto it = clipCache.begin(); it != clipCache.end() && total > budget;)
     {
         if (it->first != keep && it->second.use_count() == 1)
         {
-            cacheBytes -= clipBytes (it->second);
+            total -= clipBytes (it->second);
             it = clipCache.erase (it);
         }
         else
@@ -7547,6 +7559,29 @@ void MainComponent::updatePerfMeter()
 
     perfMeter.setValues (deviceOpen ? deviceManager.getCpuUsage() : 0.0, dropouts,
                          lastDropoutMs != 0 && now - lastDropoutMs < 5000);
+
+    // Memory, every few seconds: on hover over the meter, and a warning when the computer runs low
+    // (then loaded audio nothing is playing is let go, to give some back).
+    if (now - lastMemoryCheckMs >= 3000)
+    {
+        lastMemoryCheckMs = now;
+        const auto memory = MemoryStats::read();
+        if (memory.total > 0)
+        {
+            perfMeter.setMemoryLine (MemoryBudget::describe (memory.airloom, memory.free, memory.total));
+            if (! memoryLow && MemoryBudget::isLow (memory.free, memory.total))
+            {
+                memoryLow = true;
+                trimCache ({}, 0);
+                errorMessage = "Memory is running low (" + juce::String ((juce::int64) (memory.free / (1024 * 1024)))
+                             + " MB free) - close other programs. Airloom has let go of loaded samples nothing is playing.";
+            }
+            else if (memoryLow && MemoryBudget::isRecovered (memory.free, memory.total))
+            {
+                memoryLow = false;
+            }
+        }
+    }
 }
 
 bool MainComponent::deviceAvailable (const juce::String& type, const juce::String& name)

@@ -5,6 +5,8 @@
 #include "Theme.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
+#include "MemoryBudget.h"
+#include "MemoryStats.h"
 
 class LiveRigApplication : public juce::JUCEApplication
 {
@@ -23,7 +25,9 @@ public:
         {
             const juce::File report (commandLine.fromFirstOccurrenceOf ("--fx-selftest", false, false).trim().unquoted());
             juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);   // so its pictures look like the app
-            report.replaceWithText (FxSelfTest::run());
+            const auto results = FxSelfTest::run();
+            const auto memory = MemoryStats::read();   // the real reading, which the tests themselves can't reach
+            report.replaceWithText (results + "\nINFO  " + MemoryBudget::describe (memory.airloom, memory.free, memory.total) + "\n");
             juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
             quit();
             return;
