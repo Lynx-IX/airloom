@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="tile" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#17262E"/>
+      <stop offset="0.65" stop-color="#0C1318"/>
+      <stop offset="1" stop-color="#070B0E"/>
+    </radialGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8CF7EA"/>
+      <stop offset="0.55" stop-color="#3DD6C8"/>
+      <stop offset="1" stop-color="#1A9E95"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD08A"/>
+      <stop offset="0.5" stop-color="#F6A552"/>
+      <stop offset="1" stop-color="#E07E2E"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" rx="230" fill="url(#tile)"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="224" fill="none" stroke="#2A3B44" stroke-width="4" opacity="0.6"/>
+
+  <!-- glow under everything -->
+  <g filter="url(#glow)" opacity="0.55">
+    <path d="M268 846 C340 640 430 380 512 196 C594 380 684 640 756 846" fill="none" stroke="#3DD6C8" stroke-width="90" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M352 610 C352 540 440 540 512 610 C584 680 672 680 672 610 C672 540 584 540 512 610 C440 680 352 680 352 610 Z" fill="none" stroke="#F2A65A" stroke-width="60"/>
+  </g>
+
+  <!-- the A: one ribbon over the peak -->
+  <path d="M268 846 C340 640 430 380 512 196 C594 380 684 640 756 846" fill="none" stroke="url(#teal)" stroke-width="78" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M286 812 C352 628 436 392 512 226" fill="none" stroke="#C8FFF7" stroke-width="14" stroke-linecap="round" opacity="0.45" filter="url(#soft)"/>
+
+  <!-- the crossbar: the loop, as an infinity -->
+  <path d="M352 610 C352 540 440 540 512 610 C584 680 672 680 672 610 C672 540 584 540 512 610 C440 680 352 680 352 610 Z" fill="none" stroke="url(#amber)" stroke-width="54" stroke-linejoin="round"/>
+  <path d="M372 600 C380 560 440 556 500 604" fill="none" stroke="#FFF1D6" stroke-width="10" stroke-linecap="round" opacity="0.5" filter="url(#soft)"/>
+
+  <!-- woven: the right leg passes over the loop (the same leg, drawn again just there) -->
+  <clipPath id="weave"><polygon points="595,530 687,530 743,700 651,700"/></clipPath>
+  <path clip-path="url(#weave)" d="M268 846 C340 640 430 380 512 196 C594 380 684 640 756 846" fill="none" stroke="url(#teal)" stroke-width="78" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
