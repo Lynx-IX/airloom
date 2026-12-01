@@ -272,6 +272,7 @@ MainComponent::MainComponent()
     updateButton.setTooltip ("A newer Airloom is out: opens the shop page where you got Airloom, to download the new installer");
     updateButton.onClick = [] { juce::URL (UpdateCheck::shopUrl).launchInDefaultBrowser(); };
     if (const auto out = settings.getUserSettings()->getValue ("clockOut"); out.isNotEmpty())  setClockOut (out);
+    if (settings.getUserSettings()->getBoolValue ("linkOn", false))                         setLinkEnabled (true);
     if (const auto in = settings.getUserSettings()->getValue ("clockIn"); in.isNotEmpty())    setClockIn (in);
     {
         auto* props = settings.getUserSettings();
@@ -610,6 +611,15 @@ void MainComponent::showSettings (int tab)
         sync.inBox.setSelectedId (1, juce::dontSendNotification);
         for (int d = 0; d < outs.size(); ++d) if (outs[d].identifier == outId) sync.outBox.setSelectedId (d + 2, juce::dontSendNotification);
         for (int d = 0; d < ins.size(); ++d)  if (ins[d].identifier == inId)   sync.inBox.setSelectedId (d + 2, juce::dontSendNotification);
+        sync.linkToggle.setToggleState (link.isEnabled(), juce::dontSendNotification);
+        sync.linkStatus.setText (! link.isEnabled() ? juce::String ("Off")
+                                 : link.peers() == 0 ? juce::String ("On - no other apps yet")
+                                 : "On - " + juce::String (link.peers()) + " other app(s)", juce::dontSendNotification);
+        sync.linkToggle.onClick = [this, panel]
+        {
+            setLinkEnabled (panel->sync.linkToggle.getToggleState());
+            panel->sync.linkStatus.setText (link.isEnabled() ? "On - no other apps yet" : "Off", juce::dontSendNotification);
+        };
         sync.outBox.onChange = [this, panel, outs]
         {
             const int d = panel->sync.outBox.getSelectedId() - 2;
@@ -720,6 +730,55 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
     repaint();
     openAllInputChannels();
     checkInputChannels();
+}
+
+void MainComponent::setLinkEnabled (bool on)
+{
+    settings.getUserSettings()->setValue ("linkOn", on);
+    link.setEnabled (on);
+    linkPeersShown = -1;
+    if (on)
+        link.setTempo (liveSet.bpm / (liveSet.beatUnit == 8 ? 2.0 : 1.0));
+    infoMessage = on ? "Ableton Link on - Airloom joins any Link session on this network (Windows may ask to allow it)"
+                     : "Ableton Link off";
+}
+
+void MainComponent::updateLink()
+{
+    if (! link.isEnabled())
+        return;
+
+    const int peers = link.peers();
+    if (peers != linkPeersShown)
+    {
+        if (linkPeersShown >= 0 || peers > 0)
+            infoMessage = peers == 0 ? juce::String ("Link: no other apps right now - Airloom keeps its own tempo")
+                                     : "Link: " + juce::String (peers) + (peers == 1 ? " other app" : " other apps")
+                                       + " - Airloom follows the shared tempo and bar (loops already playing keep their timing)";
+        linkPeersShown = peers;
+        if (auto* panel = openSettings.getComponent())
+            panel->sync.linkStatus.setText (peers == 0 ? juce::String ("On - no other apps yet")
+                                                       : "On - " + juce::String (peers) + (peers == 1 ? " other app" : " other apps"),
+                                            juce::dontSendNotification);
+    }
+    if (peers == 0)
+        return;   // alone: Airloom's tempo is the session's
+
+    // With others: their tempo, and the bar's start (moved only when it's more than 3 ms off).
+    const double perQuarter = liveSet.beatUnit == 8 ? 2.0 : 1.0;
+    const double tempo = link.tempo();
+    if (tempo <= 0.0 || currentSampleRate <= 0.0)
+        return;
+    if (const double bpm = std::round (tempo * perQuarter * 100.0) / 100.0; std::abs (bpm - liveSet.bpm) >= 0.01)
+    {
+        const juce::ScopedValueSetter<bool> fromLink (applyingLink, true);
+        setBpm (bpm);
+    }
+    const double samplesPerQuarter = 60.0 / tempo * currentSampleRate;
+    const auto anchor = linkAnchor (linkAnchorRaw.load(), 0.0, samplesPerQuarter,
+                                    samplesPerQuarter * liveSet.beatsPerBar / perQuarter, beatAnchor);
+    if (std::abs (anchor - beatAnchor) > (juce::int64) (0.003 * currentSampleRate))
+        beatAnchor = anchor;
 }
 
 void MainComponent::setClockOut (const juce::String& identifier)
@@ -857,6 +916,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     {
         deviceInputs = device->getActiveInputChannels().countNumberOfSetBits();
         roundTripLatency = device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
+        outputLatency = device->getOutputLatencyInSamples();
     }
 
     masterGain.reset (sampleRate, 0.05);
@@ -875,6 +935,13 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
     auto& buffer = *info.buffer;
     LoopPlayer::blockClock = audioClock;
     clockSender.audioAt (audioClock, currentSampleRate);
+    if (link.isEnabled())
+    {
+        const double perQuarter = liveSet.beatUnit == 8 ? 2.0 : 1.0;
+        link.audio (liveSet.beatsPerBar / perQuarter, outputLatency.load(), currentSampleRate);
+        if (const double tempo = link.tempo(); tempo > 0.0)
+            linkAnchorRaw.store (audioClock - (juce::int64) std::llround (link.barPhase() * 60.0 / tempo * currentSampleRate));
+    }
 
     // The buffer arrives holding the interface inputs; keep them before it becomes the output.
     const int numIn = juce::jmin (deviceInputs.load(), buffer.getNumChannels(), inputCapture.getNumChannels());
@@ -1105,6 +1172,8 @@ void MainComponent::showSetMenu()
 void MainComponent::setBpm (double bpm)
 {
     liveSet.bpm = juce::jlimit (30.0, 240.0, bpm);
+    if (! applyingLink && link.isEnabled())
+        link.setTempo (liveSet.bpm / (liveSet.beatUnit == 8 ? 2.0 : 1.0));   // Link counts quarter notes
     FxChain::tempoBpm = liveSet.bpm;   // synced delays pick this up on their next block
     bpmSlider.setValue (liveSet.bpm, juce::dontSendNotification);
     saveSession();
@@ -7774,6 +7843,7 @@ void MainComponent::timerCallback()
     updateMuteButton();
     updatePerfMeter();
     updateMidiClock();
+    updateLink();
     updateFireLightShow();
     updateNotifications();
 

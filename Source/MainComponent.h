@@ -3,6 +3,7 @@
 #include "SoftTakeover.h"
 #include "UpdateCheck.h"
 #include "MidiClock.h"
+#include "LinkSync.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
 #include "FxPanel.h"
@@ -109,6 +110,15 @@ private:
     void setClockOut (const juce::String& identifier);
     void setClockIn (const juce::String& identifier);
     void updateMidiClock();                        // from the timer: the grid to the sender, the followed tempo to the set
+
+    // Ableton Link (Settings > Sync): with other apps in the session, Airloom follows its tempo and bar.
+    LinkSync link;
+    std::atomic<juce::int64> linkAnchorRaw { 0 };  // audio thread: the session's bar start on the sample clock
+    std::atomic<int> outputLatency { 0 };
+    bool applyingLink = false;
+    int linkPeersShown = -1;
+    void setLinkEnabled (bool on);
+    void updateLink();
     void useAnotherAudioDevice();                  // the banner clicked: monitoring off, then Settings > Audio
     juce::uint32 lastRecoveryTry = 0;
     std::atomic<juce::uint32> lastCallbackMs { 0 };   // when the audio thread last ran

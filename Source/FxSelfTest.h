@@ -25,6 +25,7 @@
 #include "SoftTakeover.h"
 #include "UpdateCheck.h"
 #include "MidiClock.h"
+#include "LinkSync.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2308,6 +2309,17 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- Ableton Link ----
+        {
+            // The session's bar start, nearest where Airloom's is (bars of 96000 samples: 4/4 at 120 BPM, 48 kHz).
+            const auto a = linkAnchor (1000000, 1.5, 24000.0, 96000.0, 0);         // 1.5 quarters into a bar at sample 1,000,000
+            const auto b = linkAnchor (1000000, 1.5, 24000.0, 96000.0, 965000);   // ... nearest an anchor near there
+            check ((1000000 - 36000 - a) % 96000 == 0 && std::abs (a) <= 48000 && b == 964000,
+                   "Link's bar phase becomes Airloom's bar start, the one nearest the grid it has (" + juce::String (a) + ", " + juce::String (b) + ")");
+            LinkSync off;
+            check (! off.isEnabled() && off.tempo() == 0.0 && off.peers() == 0, "Link stays off until it's switched on in Settings > Sync");
         }
 
         // ---- MIDI clock ----

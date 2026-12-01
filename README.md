@@ -619,6 +619,15 @@ inputs listed differently (another driver, another order), a strip moves back to
 so. On another interface altogether - a laptop's mic, a friend's interface - a message names the strips to check:
 click an input's name to pick its source. It's said once; after that the new inputs are remembered.
 
+## Sync with other apps (Ableton Link)
+
+**Settings > Sync > Ableton Link** joins a Link session on the same network (wired or Wi-Fi): Ableton Live, Bitwig,
+many iPad and phone apps, and other Link software. With others in the session, Airloom follows its tempo and its bar -
+new loops and recordings land on the shared bar - and tempo changed in Airloom (typing it, TAP, a first loop) goes to the
+others. Alone, Airloom keeps its own tempo. Loops already playing keep their own timing (Airloom doesn't stretch audio),
+so it's best to join before starting loops. The first time, Windows may ask whether Airloom may use the network: allow it
+on private networks. Settings > Sync shows how many other apps are in the session.
+
 ## Sync with other apps and gear (MIDI clock)
 
 **Settings > Sync** shares the tempo over MIDI clock, which FL Studio, drum machines and most music software understand.

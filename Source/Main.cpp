@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
+#include "LinkSync.h"
 #include "MemoryBudget.h"
 #include "MemoryStats.h"
 
@@ -16,7 +17,8 @@ public:
     // One copy at a time, except the self-test, which can run beside it.
     bool moreThanOneInstanceAllowed() override          { return getCommandLineParameters().contains ("--fx-selftest")
                                                                       || getCommandLineParameters().contains ("--preset-probe")
-                                                                      || getCommandLineParameters().contains ("--crash-test"); }
+                                                                      || getCommandLineParameters().contains ("--crash-test")
+                                                                      || getCommandLineParameters().contains ("--link-test"); }
 
     void initialise (const juce::String& commandLine) override
     {
@@ -29,6 +31,41 @@ public:
             const auto memory = MemoryStats::read();   // the real reading, which the tests themselves can't reach
             report.replaceWithText (results + "\nINFO  " + MemoryBudget::describe (memory.airloom, memory.free, memory.total) + "\n");
             juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+            quit();
+            return;
+        }
+
+        // Development: two Link peers in one process find each other and share a tempo (uses the network,
+        // so it isn't part of the self-test); writes a report and quits.
+        if (commandLine.contains ("--link-test"))
+        {
+            const juce::File report (commandLine.fromFirstOccurrenceOf ("--link-test", false, false).trim().unquoted());
+            juce::String result;
+            {
+                LinkSync a, b;
+                a.setEnabled (true);
+                b.setEnabled (true);
+                const auto start = juce::Time::getMillisecondCounter();
+                while ((a.peers() < 1 || b.peers() < 1) && juce::Time::getMillisecondCounter() - start < 8000)
+                    juce::Thread::sleep (50);
+                result << "peers: a " << a.peers() << ", b " << b.peers() << " after " << (int) (juce::Time::getMillisecondCounter() - start) << " ms" << "\n";
+                a.setTempo (97.5);
+                double seen = 0.0;
+                const auto changed = juce::Time::getMillisecondCounter();
+                while (std::abs (seen - 97.5) > 0.001 && juce::Time::getMillisecondCounter() - changed < 5000)
+                {
+                    b.audio (4.0, 0, 48000.0);
+                    seen = b.tempo();
+                    juce::Thread::sleep (20);
+                }
+                result << "tempo set on a: 97.5, seen on b: " << juce::String (seen, 3) << " after " << (int) (juce::Time::getMillisecondCounter() - changed) << " ms" << "\n";
+                a.audio (4.0, 0, 48000.0);
+                b.audio (4.0, 0, 48000.0);
+                result << "bar phase: a " << juce::String (a.barPhase(), 3) << ", b " << juce::String (b.barPhase(), 3) << " (quarters, should match)" << "\n";
+                a.setEnabled (false);
+                b.setEnabled (false);
+            }
+            report.replaceWithText (result);
             quit();
             return;
         }

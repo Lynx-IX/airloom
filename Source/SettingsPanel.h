@@ -96,11 +96,15 @@ public:
     {
         SyncPage()
         {
-            for (auto* c : std::initializer_list<juce::Component*> { &outLabel, &outBox, &inLabel, &inBox, &about })
+            for (auto* c : std::initializer_list<juce::Component*> { &linkToggle, &linkStatus, &outLabel, &outBox, &inLabel, &inBox, &about })
                 addAndMakeVisible (c);
+            linkToggle.setButtonText ("Ableton Link (Live, Bitwig, iPad apps... on this network)");
+            linkStatus.setColour (juce::Label::textColourId, Theme::textDim);
             outLabel.setText ("Send MIDI clock to", juce::dontSendNotification);
             inLabel.setText ("Follow MIDI clock from", juce::dontSendNotification);
-            about.setText ("MIDI clock shares a tempo with FL Studio, drum machines and most music software. Sending: the other side "
+            about.setText ("Link shares tempo and the bar with apps on the same network, wired or Wi-Fi; with others in the "
+                           "session, Airloom follows it (loops already playing keep their timing).\n\n"
+                           "MIDI clock shares a tempo with FL Studio, drum machines and most music software. Sending: the other side "
                            "follows Airloom's BPM, and starts on the bar when loops start (Stop when everything stops). Following: "
                            "Airloom's BPM follows the other side, and its Start becomes bar 1.\n\n"
                            "With FL Studio on this computer, use a virtual MIDI cable such as loopMIDI: pick it here, and in FL's "
@@ -116,6 +120,10 @@ public:
         {
             auto r = getLocalBounds().reduced (28, 24);
             auto row = r.removeFromTop (30);
+            linkToggle.setBounds (row.removeFromLeft (360));
+            linkStatus.setBounds (row);
+            r.removeFromTop (18);
+            row = r.removeFromTop (30);
             outLabel.setBounds (row.removeFromLeft (180));
             outBox.setBounds (row.removeFromLeft (280));
             r.removeFromTop (12);
@@ -126,7 +134,8 @@ public:
             about.setBounds (r.removeFromTop (180));
         }
 
-        juce::Label outLabel, inLabel, about;
+        juce::ToggleButton linkToggle;
+        juce::Label linkStatus, outLabel, inLabel, about;
         juce::ComboBox outBox, inBox;
     };
     SyncPage sync;
