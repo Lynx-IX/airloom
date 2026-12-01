@@ -271,6 +271,8 @@ MainComponent::MainComponent()
     updateButton.setColour (juce::TextButton::textColourOffId, Theme::background);
     updateButton.setTooltip ("A newer Airloom is out: opens the shop page where you got Airloom, to download the new installer");
     updateButton.onClick = [] { juce::URL (UpdateCheck::shopUrl).launchInDefaultBrowser(); };
+    if (const auto out = settings.getUserSettings()->getValue ("clockOut"); out.isNotEmpty())  setClockOut (out);
+    if (const auto in = settings.getUserSettings()->getValue ("clockIn"); in.isNotEmpty())    setClockIn (in);
     {
         auto* props = settings.getUserSettings();
         const auto last = props->getValue ("lastUpdateCheck", "0").getLargeIntValue();
@@ -594,6 +596,31 @@ void MainComponent::showSettings (int tab)
     auto* panel = new SettingsPanel (deviceManager, tab, juce::Desktop::getInstance().getGlobalScaleFactor(),
                                      liveSet.layoutWidth == 0, liveDock.isFolded(), pool.isCollapsed());
     panel->onTheme = [this] (int t) { setTheme (t); };
+    {
+        auto& sync = panel->sync;
+        const auto outId = settings.getUserSettings()->getValue ("clockOut"), inId = settings.getUserSettings()->getValue ("clockIn");
+        sync.outBox.addItem ("Off", 1);
+        sync.inBox.addItem ("Off", 1);
+        auto outs = juce::MidiOutput::getAvailableDevices(), ins = juce::MidiInput::getAvailableDevices();
+        for (int d = 0; d < outs.size(); ++d)
+            sync.outBox.addItem (outs[d].name, d + 2);
+        for (int d = 0; d < ins.size(); ++d)
+            sync.inBox.addItem (ins[d].name, d + 2);
+        sync.outBox.setSelectedId (1, juce::dontSendNotification);
+        sync.inBox.setSelectedId (1, juce::dontSendNotification);
+        for (int d = 0; d < outs.size(); ++d) if (outs[d].identifier == outId) sync.outBox.setSelectedId (d + 2, juce::dontSendNotification);
+        for (int d = 0; d < ins.size(); ++d)  if (ins[d].identifier == inId)   sync.inBox.setSelectedId (d + 2, juce::dontSendNotification);
+        sync.outBox.onChange = [this, panel, outs]
+        {
+            const int d = panel->sync.outBox.getSelectedId() - 2;
+            setClockOut (juce::isPositiveAndBelow (d, outs.size()) ? outs[d].identifier : juce::String());
+        };
+        sync.inBox.onChange = [this, panel, ins]
+        {
+            const int d = panel->sync.inBox.getSelectedId() - 2;
+            setClockIn (juce::isPositiveAndBelow (d, ins.size()) ? ins[d].identifier : juce::String());
+        };
+    }
     panel->updates.checkToggle.setToggleState (settings.getUserSettings()->getBoolValue ("checkUpdates", true), juce::dontSendNotification);
     panel->updates.checkToggle.onClick = [this, panel]
     {
@@ -695,6 +722,75 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
     checkInputChannels();
 }
 
+void MainComponent::setClockOut (const juce::String& identifier)
+{
+    settings.getUserSettings()->setValue ("clockOut", identifier);
+    if (identifier.isEmpty())
+    {
+        clockSender.setOutput (nullptr);
+        return;
+    }
+    auto output = juce::MidiOutput::openDevice (identifier);
+    if (output == nullptr)
+    {
+        errorMessage = "Couldn't open that MIDI output to send clock - is another program using it?";
+        return;
+    }
+    infoMessage = "Sending MIDI clock to " + output->getName();
+    clockSender.setOutput (std::move (output));
+    clockWasPlaying = false;   // loops already playing: Start goes out on the next bar
+}
+
+void MainComponent::setClockIn (const juce::String& identifier)
+{
+    settings.getUserSettings()->setValue ("clockIn", identifier);
+    clockFollower.reset();
+    clockLocked = false;
+    clockInName.clear();
+    for (const auto& d : juce::MidiInput::getAvailableDevices())
+        if (d.identifier == identifier)
+            clockInName = d.name;
+    clockInHash = identifier.isEmpty() ? 0 : identifier.hashCode();
+}
+
+void MainComponent::updateMidiClock()
+{
+    // MIDI clock counts quarter notes; in 6/8 and 7/8 Airloom's BPM counts eighths.
+    const double perQuarter = liveSet.beatUnit == 8 ? 2.0 : 1.0;
+    auto* device = deviceManager.getCurrentAudioDevice();
+
+    if (clockSender.isSending() && currentSampleRate > 0.0 && liveSet.bpm > 0.0)
+    {
+        const double samplesPerQuarter = 60.0 / liveSet.bpm * currentSampleRate * perQuarter;
+        const int ticksPerBar = juce::roundToInt (MidiClock::ticksPerBeat * liveSet.beatsPerBar / perQuarter);
+        clockSender.setGrid (beatAnchor, samplesPerQuarter, ticksPerBar, device != nullptr ? device->getOutputLatencyInSamples() : 0);
+
+        // Loops (or a recording) starting from silence: Start on the bar; everything stopped: Stop.
+        const bool playing = anyLoopPlaying() || looper.getState() != Looper::State::idle;
+        if (playing && ! clockWasPlaying)  clockSender.startOnNextBar();
+        if (! playing && clockWasPlaying)  clockSender.stop();
+        clockWasPlaying = playing;
+    }
+
+    if (clockInHash.load() != 0)
+    {
+        // Following: the tempo, to a tenth of a BPM; a Start makes now beat 1 (as heard).
+        if (const double quarterBpm = clockFollower.bpm(); quarterBpm > 0.0)
+        {
+            const double bpm = std::round (quarterBpm * perQuarter * 10.0) / 10.0;
+            if (std::abs (bpm - liveSet.bpm) >= 0.1 && bpm >= 30.0 && bpm <= 240.0)
+                setBpm (bpm);
+            if (! clockLocked)
+            {
+                clockLocked = true;
+                infoMessage = "Following MIDI clock from " + clockInName + ": " + juce::String (liveSet.bpm, 1) + " BPM";
+            }
+        }
+        if (clockFollower.takeStart())
+            beatAnchor = LoopPlayer::blockClock.load() - (device != nullptr ? device->getOutputLatencyInSamples() : 0);
+    }
+}
+
 void MainComponent::checkInputChannels()
 {
     auto* device = deviceManager.getCurrentAudioDevice();
@@ -778,6 +874,7 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
 {
     auto& buffer = *info.buffer;
     LoopPlayer::blockClock = audioClock;
+    clockSender.audioAt (audioClock, currentSampleRate);
 
     // The buffer arrives holding the interface inputs; keep them before it becomes the output.
     const int numIn = juce::jmin (deviceInputs.load(), buffer.getNumChannels(), inputCapture.getNumChannels());
@@ -6964,6 +7061,17 @@ void MainComponent::handleIncomingMidiMessage (juce::MidiInput* source, const ju
     for (auto& inst : instrumentEngines)
         inst->handleMidi (device, deviceId, m);
 
+    // MIDI clock from the input being followed (Settings > Sync).
+    if (m.isMidiClock() || m.isMidiStart() || m.isMidiContinue() || m.isMidiStop())
+    {
+        if (source != nullptr && clockInHash.load() != 0 && source->getIdentifier().hashCode() == clockInHash.load())
+        {
+            if (m.isMidiClock())       clockFollower.tick (m.getTimeStamp());
+            else if (m.isMidiStart())  clockFollower.started();
+        }
+        return;
+    }
+
     if (! (m.isController() || m.isNoteOnOrOff()))
         return;
 
@@ -7512,6 +7620,7 @@ void MainComponent::syncLoops (bool restart)
     }
 
     beatAnchor = anchor;   // the beat lights count from the loops' shared start
+    clockSender.startOnNextBar();
 
     if (keepReference)
         infoMessage = moved == 0 ? "Loops already in sync"
@@ -7664,6 +7773,7 @@ void MainComponent::timerCallback()
     updateRecordSetButton();
     updateMuteButton();
     updatePerfMeter();
+    updateMidiClock();
     updateFireLightShow();
     updateNotifications();
 

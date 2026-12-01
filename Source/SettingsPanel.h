@@ -5,7 +5,7 @@
 #include "Theme.h"
 
 // The Settings window: Audio (the device), Look (theme, zoom), Layout (how the page behaves),
-// Updates (whether to check for a newer Airloom).
+// Sync (MIDI clock to and from other apps and gear), Updates (whether to check for a newer Airloom).
 class SettingsPanel : public juce::Component
 {
 public:
@@ -59,9 +59,10 @@ public:
         layout->setComponentID ("layout");
         tabs.addTab ("Layout", Theme::panel, layout, true);
 
+        tabs.addTab ("Sync", Theme::panel, &sync, false);
         tabs.addTab ("Updates", Theme::panel, &updates, false);
 
-        tabs.setCurrentTabIndex (juce::jlimit (0, 3, tab), false);
+        tabs.setCurrentTabIndex (juce::jlimit (0, 4, tab), false);
         setSize (560, 560);
     }
 
@@ -89,6 +90,46 @@ public:
             layout.removeFromTop (8);
         }
     }
+
+    // MIDI clock: send Airloom's tempo to another app or device, or follow one.
+    struct SyncPage : public juce::Component
+    {
+        SyncPage()
+        {
+            for (auto* c : std::initializer_list<juce::Component*> { &outLabel, &outBox, &inLabel, &inBox, &about })
+                addAndMakeVisible (c);
+            outLabel.setText ("Send MIDI clock to", juce::dontSendNotification);
+            inLabel.setText ("Follow MIDI clock from", juce::dontSendNotification);
+            about.setText ("MIDI clock shares a tempo with FL Studio, drum machines and most music software. Sending: the other side "
+                           "follows Airloom's BPM, and starts on the bar when loops start (Stop when everything stops). Following: "
+                           "Airloom's BPM follows the other side, and its Start becomes bar 1.\n\n"
+                           "With FL Studio on this computer, use a virtual MIDI cable such as loopMIDI: pick it here, and in FL's "
+                           "MIDI settings set it to receive (External sync) or send (Send master sync). Between two computers, "
+                           "use a MIDI cable or interface.",
+                           juce::dontSendNotification);
+            about.setColour (juce::Label::textColourId, Theme::textDim);
+            about.setFont (juce::FontOptions (13.5f));
+            about.setJustificationType (juce::Justification::topLeft);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (28, 24);
+            auto row = r.removeFromTop (30);
+            outLabel.setBounds (row.removeFromLeft (180));
+            outBox.setBounds (row.removeFromLeft (280));
+            r.removeFromTop (12);
+            row = r.removeFromTop (30);
+            inLabel.setBounds (row.removeFromLeft (180));
+            inBox.setBounds (row.removeFromLeft (280));
+            r.removeFromTop (16);
+            about.setBounds (r.removeFromTop (180));
+        }
+
+        juce::Label outLabel, inLabel, about;
+        juce::ComboBox outBox, inBox;
+    };
+    SyncPage sync;
 
     // Whether Airloom looks for a newer version, and what it says about it.
     struct UpdatesPage : public juce::Component

@@ -24,6 +24,7 @@
 #include "SettingsPanel.h"
 #include "SoftTakeover.h"
 #include "UpdateCheck.h"
+#include "MidiClock.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2307,6 +2308,52 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- MIDI clock ----
+        {
+            // Following: ticks at 120 BPM with a millisecond of jitter, a pause, then 90 BPM; and Start.
+            MidiClock::Follower follower;
+            juce::Random random (7);
+            double t = 10.0;
+            for (int i = 0; i < 200; ++i, t += 0.5 / 24.0)
+                follower.tick (t + (random.nextDouble() - 0.5) * 0.002);
+            const double at120 = follower.bpm();
+            t += 1.0;   // the other side stopped for a second
+            for (int i = 0; i < 200; ++i, t += (60.0 / 90.0) / 24.0)
+                follower.tick (t);
+            const double at90 = follower.bpm();
+            follower.started();
+            const bool startOnce = follower.takeStart() && ! follower.takeStart();
+            check (std::abs (at120 - 120.0) < 0.2 && std::abs (at90 - 90.0) < 0.05 && startOnce,
+                   "Following MIDI clock: the tempo is measured over four beats (" + juce::String (at120, 2) + " with jitter, then "
+                       + juce::String (at90, 2) + " after a pause), and Start is noticed once");
+
+            // Sending: stepped through two bars at 120 BPM (24000 samples a beat), Start asked for mid-bar.
+            MidiClock::Sender sender;
+            sender.setGrid (0, 24000.0, 4 * MidiClock::ticksPerBeat, 0);
+            juce::StringArray sent;
+            juce::int64 startedAtTick = -1, ticks = 0;
+            auto send = [&] (const juce::MidiMessage& m)
+            {
+                if (m.isMidiClock()) ++ticks;
+                if (m.isMidiStart()) startedAtTick = ticks;
+                if (m.isMidiStop()) sent.add ("stop");
+            };
+            sender.pump (24000 * 2 - 1, send);       // first call: starts from here, sends nothing yet
+            const auto before = ticks;
+            sender.startOnNextBar();
+            for (juce::int64 clock = 24000 * 2; clock <= 24000 * 8; clock += 480)
+                sender.pump (clock, send);
+            sender.stop();
+            sender.pump (24000 * 8, send);
+            // The ticks on beat 2 through beat 8 (both included: 6 beats and one); the next bar starts at beat 4, 2 beats (48 ticks) in.
+            check (before == 0 && ticks == 6 * MidiClock::ticksPerBeat + 1 && startedAtTick == 2 * MidiClock::ticksPerBeat
+                       && sent.contains ("stop"),
+                   "Sending MIDI clock: 24 ticks a beat on Airloom's grid, Start just before the next bar's first tick ("
+                       + juce::String (ticks) + " ticks, Start after " + juce::String (startedAtTick) + "), then Stop");
+            check (MidiClock::tickAt (1000, 0, 24000.0) == 1 && MidiClock::tickAt (-1, 0, 24000.0) == -1,
+                   "Ticks count from the beat grid, before it too");
         }
 
         // ---- Long samples ----

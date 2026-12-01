@@ -2,6 +2,7 @@
 
 #include "SoftTakeover.h"
 #include "UpdateCheck.h"
+#include "MidiClock.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
 #include "FxPanel.h"
@@ -98,6 +99,16 @@ private:
     bool missingAtStart = false;                   // the saved interface hasn't been seen since starting
     bool takeLimitWarned = false;                  // the 15 s warning before a take runs out has been given
     void checkInputChannels();                     // input strips against this interface's inputs (see LiveSet::matchInputs)
+
+    // MIDI clock (Settings > Sync): sent to one MIDI output, followed from one MIDI input.
+    MidiClock::Sender clockSender;
+    MidiClock::Follower clockFollower;
+    std::atomic<int> clockInHash { 0 };            // the followed input's identifier, hashed (MIDI thread reads it)
+    juce::String clockInName;
+    bool clockWasPlaying = false, clockLocked = false;
+    void setClockOut (const juce::String& identifier);
+    void setClockIn (const juce::String& identifier);
+    void updateMidiClock();                        // from the timer: the grid to the sender, the followed tempo to the set
     void useAnotherAudioDevice();                  // the banner clicked: monitoring off, then Settings > Audio
     juce::uint32 lastRecoveryTry = 0;
     std::atomic<juce::uint32> lastCallbackMs { 0 };   // when the audio thread last ran

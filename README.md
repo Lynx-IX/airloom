@@ -619,6 +619,21 @@ inputs listed differently (another driver, another order), a strip moves back to
 so. On another interface altogether - a laptop's mic, a friend's interface - a message names the strips to check:
 click an input's name to pick its source. It's said once; after that the new inputs are remembered.
 
+## Sync with other apps and gear (MIDI clock)
+
+**Settings > Sync** shares the tempo over MIDI clock, which FL Studio, drum machines and most music software understand.
+- **Send MIDI clock to** a MIDI output: the other side follows Airloom's BPM. When loops start from silence, it gets
+  *Start* on Airloom's next bar line (so its bar 1 is Airloom's), and *Stop* when everything stops; SYNC restarts it on
+  the bar too.
+- **Follow MIDI clock from** a MIDI input: Airloom's BPM follows the other side (to a tenth of a BPM, measured over
+  four beats), and its *Start* becomes Airloom's bar 1.
+- With FL Studio on the same computer, use a free virtual MIDI cable such as **loopMIDI**: pick it in Settings > Sync,
+  and in FL's MIDI settings set the same port to follow (*External sync*) or to send (*Send master sync*). Between two
+  computers, a MIDI cable or interface does the same.
+
+MIDI clock carries the tempo and the start, not where in the bar a running song is - start both together, or press
+SYNC to line them up again.
+
 ## When the interface isn't there
 
 If the audio interface Airloom used last time isn't connected when it starts, Airloom doesn't quietly switch to the
