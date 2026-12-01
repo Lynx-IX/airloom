@@ -523,6 +523,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         e->setAttribute ("padRoot", inst.padRoot);
         e->setAttribute ("padScale", inst.padScale);
         e->setAttribute ("padOctave", inst.padOctave);
+        e->setAttribute ("keyboardsInKey", inst.keyboardsInKey);
         e->setAttribute ("state", inst.state);
         if (auto plugin = juce::parseXML (inst.pluginXml))
             e->addChildElement (plugin.release());
@@ -769,6 +770,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         inst.padRoot = juce::jlimit (0, 11, e->getIntAttribute ("padRoot", 9));
         inst.padScale = e->getIntAttribute ("padScale", 0);
         inst.padOctave = juce::jlimit (0, 7, e->getIntAttribute ("padOctave", 3));
+        inst.keyboardsInKey = e->getBoolAttribute ("keyboardsInKey");
         inst.state = e->getStringAttribute ("state");
         if (auto* plugin = e->getChildByName ("PLUGIN"))
             inst.pluginXml = plugin->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());

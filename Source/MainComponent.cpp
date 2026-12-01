@@ -3464,6 +3464,7 @@ PadLayout MainComponent::layoutFor (int i) const
     layout.root = inst.padRoot;
     layout.scale = inst.padScale;
     layout.octave = inst.padOctave;
+    layout.keyboardsInKey = inst.keyboardsInKey;
     return layout;
 }
 
@@ -4609,7 +4610,7 @@ juce::String MainComponent::instrumentDetail (int i) const
     const auto source = midiSourceFor (i);
     const auto from = inst.midiSource.isEmpty() ? juce::String ("All keys")
                     : inst.midiSource + (inst.midiSourceId.isNotEmpty() && ! source.connected ? " (unplugged)" : "");
-    return plugin + from + "  -  " + (inst.anyKey ? juce::String ("Any key") : layout.describe())
+    return plugin + from + "  -  " + (inst.anyKey ? juce::String ("Any key") : layout.describe() + (inst.keyboardsInKey ? " (keyboards too)" : ""))
          + (inst.recordWithFx ? juce::String() : "  -  dry");
 }
 
@@ -4987,8 +4988,8 @@ void MainComponent::showInstrumentMenu (int i)
                           false, true);
     m.addSubMenu ("Play from", midiFrom);
 
-    // Its key: names and groups the loops recorded from it, and lays out a Fire's pads (keyboards
-    // always play every note).
+    // Its key: names and groups the loops recorded from it, and lays out a Fire's pads. Keyboards
+    // play every note unless "Keep keyboards in key" is on.
     juce::PopupMenu root, scale, octave;
     root.addItem (99, "Any key (every note)", true, inst.anyKey);
     root.addSeparator();
@@ -5001,12 +5002,15 @@ void MainComponent::showInstrumentMenu (int i)
         octave.addItem (140 + o, "Octave " + juce::String (o) + "  (bottom-left = " + PadLayout::noteNames[bottomLeft.root] + juce::String (o) + ")",
                         true, inst.padOctave == o);
     juce::PopupMenu fire;
+    fire.addSectionHeader ("Names the loops you record from it; an Akai Fire's pads play in it");
     fire.addSubMenu ("Key", root);
     fire.addSubMenu ("Scale", scale);
     fire.addSubMenu (fireOutputs.empty() ? "Octave (of a Fire's pads)" : "Octave", octave);
     const bool hasButton = std::any_of (liveSet.keyButtons.begin(), liveSet.keyButtons.end(),
                                         [&inst] (const auto& b) { return b.root == inst.padRoot && b.scale == inst.padScale; });
     fire.addSeparator();
+    fire.addItem (161, "Keep keyboards in key (other notes move to the nearest one in the key)",
+                  ! inst.anyKey && inst.padScale != PadLayout::numScales - 1, inst.keyboardsInKey && ! inst.anyKey);
     fire.addItem (160, inst.anyKey ? juce::String ("Add key button (pick a key first)")
                                    : "Add key button: " + PadLayout::shortName (inst.padRoot, inst.padScale),
                   ! inst.anyKey && ! hasButton && (int) liveSet.keyButtons.size() < maxKeyButtons);
@@ -5064,6 +5068,7 @@ void MainComponent::showInstrumentMenu (int i)
         if (r == 99) in.anyKey = true;
         if (r >= 100 && r < 112) { in.padRoot = r - 100; in.anyKey = false; }
         if (r >= 120 && r < 120 + PadLayout::numScales) { in.padScale = r - 120; in.anyKey = false; }
+        if (r == 161) in.keyboardsInKey = ! in.keyboardsInKey;
         if (r == 160)
         {
             liveSet.keyButtons.push_back ({ in.padRoot, in.padScale });

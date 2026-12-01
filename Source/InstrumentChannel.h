@@ -26,6 +26,20 @@ struct PadLayout
     int root = 9;      // A
     int scale = 0;     // minor pentatonic
     int octave = 3;    // the bottom-left pad is the root in this octave (A3 by default)
+    bool keyboardsInKey = false;   // notes from keyboards and other controllers move to the nearest note in the key
+
+    // The nearest note in the key (the lower one when two are as near). Every note for chromatic.
+    int snap (int note) const
+    {
+        const auto& steps = scaleSteps[(size_t) juce::jlimit (0, numScales - 1, scale)];
+        auto inKey = [&] (int n) { return std::find (steps.begin(), steps.end(), ((n - root) % 12 + 12) % 12) != steps.end(); };
+        for (int d = 0; d <= 6; ++d)
+        {
+            if (note - d >= 0 && inKey (note - d))    return note - d;
+            if (note + d <= 127 && inKey (note + d))  return note + d;
+        }
+        return note;
+    }
 
     // Pads are numbered 0-63 from the top-left, as the Fire sends them (note 54 + pad).
     int degreeForPad (int pad) const
@@ -110,6 +124,41 @@ struct PadLayout
         l.octave = octave;
         return l;
     }
+};
+
+// Keyboard notes kept in key: each key's note-off releases the note its note-on played, even if
+// the key changed in between, and a note two keys share sounds until both are let go.
+// Not thread-safe on its own (InstrumentChannel locks it).
+struct KeyboardNotes
+{
+    KeyboardNotes()   { played.fill (-1); sounding.fill (0); }
+
+    // The note to play for 'note' on 'channel' (1-16).
+    int noteOn (int channel, int note, const PadLayout& layout)
+    {
+        const int key = index (channel, note);
+        if (played[(size_t) key] >= 0)                  // the same key again before its note-off
+            release (channel, note);
+        const int out = layout.keyboardsInKey ? layout.snap (note) : note;
+        played[(size_t) key] = out;
+        ++sounding[(size_t) index (channel, out)];
+        return out;
+    }
+
+    // The note to stop for 'note', or -1 when another key still holds it.
+    int release (int channel, int note)
+    {
+        const int key = index (channel, note);
+        const int out = played[(size_t) key] >= 0 ? played[(size_t) key] : note;
+        played[(size_t) key] = -1;
+        auto& count = sounding[(size_t) index (channel, out)];
+        count = juce::jmax (0, count - 1);
+        return count == 0 ? out : -1;
+    }
+
+private:
+    static int index (int channel, int note)   { return (juce::jlimit (1, 16, channel) - 1) * 128 + juce::jlimit (0, 127, note); }
+    std::array<int, 16 * 128> played, sounding;
 };
 
 // A hosted instrument plugin: its MIDI comes in from controllers (the Fire's
@@ -217,6 +266,8 @@ private:
     MidiSource midiSource;
     PadLayout layout;
     std::array<int, 64> padNotes;                        // the note each held pad started (Fire's MIDI thread)
+    juce::SpinLock keyboardLock;
+    KeyboardNotes keyboardNotes;                         // keyboards' notes, kept in key or not (under keyboardLock)
 
     FxChain fx;
     juce::SmoothedValue<float> gain;

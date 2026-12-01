@@ -138,6 +138,7 @@ struct LiveSet
         juce::String midiSourceId;     // that device's USB path, which survives Windows renaming it
         bool anyKey = true;            // the Fire's pads play every note (chromatic); false: padRoot/padScale
         int padRoot = 9, padScale = 0, padOctave = 3;
+        bool keyboardsInKey = false;   // keyboards' notes move to the nearest note in the key
         juce::String group;            // the uid of the live group it sits in
         int order = 0;                 // its place in the group, like an input's
 

@@ -481,6 +481,31 @@ namespace FxSelfTest
                        && InstrumentChannel::playsFrom ({}, "2 - FL STUDIO FIRE", "usb-port-B"),
                    "With two Fires, an instrument set to one isn't played by the other - even after Windows renames it");
 
+            // Keep keyboards in key: off-key notes move to the nearest note in the key, and every
+            // note-off stops what its note-on played.
+            {
+                PadLayout aMinorPent;   // A minor pentatonic: A C D E G
+                aMinorPent.keyboardsInKey = true;
+                check (aMinorPent.snap (69) == 69 && aMinorPent.snap (70) == 69 && aMinorPent.snap (71) == 72
+                           && aMinorPent.snap (66) == 67 && aMinorPent.snap (61) == 60 && aMinorPent.snap (73) == 72,
+                       "Keep in key: A# plays A, B plays C, F# plays G, C# plays C (A minor pentatonic)");
+
+                KeyboardNotes notes;
+                const int bOn = notes.noteOn (1, 71, aMinorPent);          // B -> C
+                const int cOn = notes.noteOn (1, 72, aMinorPent);          // C -> C, held by two keys
+                const int bOff = notes.release (1, 71);                    // C still held by the C key
+                PadLayout free;                                            // the option switched off meanwhile
+                const int dOn = notes.noteOn (1, 62, free);
+                const int cOff = notes.release (1, 72);
+                const int dOff = notes.release (1, 62);
+                check (bOn == 72 && cOn == 72 && bOff == -1 && cOff == 72 && dOn == 62 && dOff == 62,
+                       "Kept in key, two keys on one note hold it until both are let go; nothing hangs when the option changes");
+
+                PadLayout chromatic = PadLayout::anyKey (3);
+                chromatic.keyboardsInKey = true;
+                check (chromatic.snap (61) == 61 && chromatic.snap (70) == 70, "In any key, keyboards play every note");
+            }
+
             // Its Fire moved to another USB port: it plays the Fire no other instrument has.
             const Source moved { "FL STUDIO FIRE", "usb-port-A", false, { "usb-port-B" } };
             check (InstrumentChannel::playsFrom (moved, "4 - FL STUDIO FIRE", "usb-port-C")

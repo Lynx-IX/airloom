@@ -121,7 +121,25 @@ void InstrumentChannel::handleMidi (const juce::String& deviceName, const juce::
         return;
     }
 
-    if (m.isNoteOnOrOff() || m.isController() || m.isPitchWheel() || m.isAftertouch() || m.isChannelPressure())
+    if (m.isNoteOnOrOff())
+    {
+        // Through KeyboardNotes, so notes can follow the key and never hang when it changes.
+        int note = -1;
+        {
+            const juce::SpinLock::ScopedLockType sl (keyboardLock);
+            note = m.isNoteOn() ? keyboardNotes.noteOn (m.getChannel(), m.getNoteNumber(), pads)
+                                : keyboardNotes.release (m.getChannel(), m.getNoteNumber());
+        }
+        if (note < 0)
+            return;
+        auto out = m.isNoteOn() ? juce::MidiMessage::noteOn (m.getChannel(), note, m.getVelocity())
+                                : juce::MidiMessage::noteOff (m.getChannel(), note, m.getVelocity());
+        out.setTimeStamp (m.getTimeStamp());
+        collector.addMessageToQueue (out);
+        return;
+    }
+
+    if (m.isController() || m.isPitchWheel() || m.isAftertouch() || m.isChannelPressure())
         collector.addMessageToQueue (m);
 }
 

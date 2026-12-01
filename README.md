@@ -235,6 +235,10 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
 - **SOLO** (beside MUTE) hears only the soloed instruments: the others go quiet and fade back on screen; loops and
   inputs carry on. Solo several to hear just those; press again to unsolo. Right-click it to assign a MIDI button.
   Solos are saved with the set; scenes leave them alone.
+- **Key** (in its menu) names and groups the loops you record from it (*Loops A minor*), and on an Akai Fire lays the
+  pads out in that key. Keyboards and other controllers still play every note, unless you tick **Keep keyboards in
+  key**: then a note outside the key plays the nearest note in it (the lower one when two are as near), so every key
+  you press is a right note. *Any key* plays everything as it comes.
 - *Play from* (in its menu) limits an instrument to one controller, e.g. one keyboard for a pad and another for a
   lead.
 - The plug-in and all its settings are saved with the set and reload when you open it. Instruments also receive the
