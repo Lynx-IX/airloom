@@ -938,6 +938,7 @@ void MainComponent::showSetMenu()
     m.addItem (9, "Export set as one file (to move to another computer)...", packProgress == nullptr);
     if (const int missing = countMissing(); missing > 0)
         m.addItem (18, "Find missing samples (" + juce::String (missing) + ")...");
+    m.addItem (19, "Clean up recordings...");
     m.addSeparator();
     m.addItem (5, "Show set folder", saved);
     m.addItem (11, "Show backups", saved && liveSet.getFolder().getChildFile ("Backups").isDirectory());
@@ -971,6 +972,7 @@ void MainComponent::showSetMenu()
         if (r == 13) redo();
         if (r == 11) liveSet.getFolder().getChildFile ("Backups").revealToUser();
         if (r == 18) findMissingSamples();
+        if (r == 19) cleanUpRecordings();
         if (r >= 400 && r < 400 + recentSets().size()) openSetFile (juce::File (recentSets()[r - 400]));
         if (r == 3) saveSet (false);
         if (r == 4) saveSet (true);
@@ -1754,6 +1756,69 @@ int MainComponent::relinkMissing (const juce::Array<juce::File>& searchFolders)
     if (! moved.empty())
         liveSet.relocate (moved);
     return (int) moved.size();
+}
+
+void MainComponent::cleanUpRecordings()
+{
+    // In use: this set, the recent sets, and anything the undo history or a load still names.
+    auto used = liveSet.allFiles();
+    for (const auto& path : recentSets())
+    {
+        const juce::File setFile (path);
+        if (auto xml = setFile.existsAsFile() ? juce::XmlDocument::parse (setFile) : nullptr)
+        {
+            LiveSet other;
+            other.loadFromXml (*xml, setFile.getParentDirectory());
+            used.addArray (other.allFiles());
+        }
+    }
+    juce::StringArray texts;
+    for (const auto* stack : { &undoStack, &redoStack })
+        for (const auto& state : *stack)
+            texts.add (state.xml);
+    for (const auto& [key, waiting] : pendingLoads)
+        texts.add (key);
+
+    const auto folder = recordingsFolder();
+    const auto unused = LiveSet::unusedRecordings (folder, used, texts);
+    if (unused.isEmpty())
+    {
+        infoMessage = "No unused recordings - nothing to clean up";
+        repaint();
+        return;
+    }
+
+    juce::int64 bytes = 0;
+    for (const auto& f : unused)
+        bytes += f.getSize();
+    const auto size = bytes > 1024 * 1024 * 1024 ? juce::String ((double) bytes / (1024.0 * 1024.0 * 1024.0), 1) + " GB"
+                                                 : juce::String (bytes / (1024 * 1024)) + " MB";
+
+    askChoice ("Clean up recordings",
+               juce::String (unused.size()) + (unused.size() == 1 ? " loop recording" : " loop recordings") + " (" + size
+                   + ") aren't used by this set, your recent sets or undo - loops recorded but never kept, or removed since.\n\n"
+                   "They go to the Recycle Bin, so they can still be brought back. Set recordings (REC SET) are kept.",
+               { "Move to Recycle Bin", "Show the folder", "Cancel" },
+               [this, unused, size, folder] (int choice)
+               {
+                   if (choice == 2)
+                   {
+                       folder.revealToUser();
+                       return;
+                   }
+                   if (choice != 1)
+                       return;
+                   int moved = 0;
+                   for (const auto& f : unused)
+                       if (f.moveToTrash())
+                           ++moved;
+                   if (moved == unused.size())
+                       infoMessage = juce::String (moved) + (moved == 1 ? " recording" : " recordings") + " (" + size + ") moved to the Recycle Bin";
+                   else
+                       errorMessage = juce::String (moved) + " of " + juce::String (unused.size()) + " recordings moved to the Recycle Bin - "
+                                    + "the rest couldn't be (in use by another program?)";
+                   repaint();
+               });
 }
 
 void MainComponent::findMissingSamples()

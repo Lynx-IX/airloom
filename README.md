@@ -465,6 +465,10 @@ saved automatically, so the app reopens exactly where you left off.
   has never been saved is kept in the session; **New set** or **Open set** asks before replacing it.
 - **Removing samples from the list:** select one or more in the samples panel and press **Delete**; Airloom asks
   first (Enter says yes). The files stay on your computer, and samples still on a channel stay.
+- **Cleaning up recordings:** loops are recorded into Airloom's own folder until the set is saved. Loops recorded and
+  never kept, or removed since, stay there. **Set > Clean up recordings...** finds the ones nothing uses - not this set,
+  your recent sets or undo - says how much space they take, and after asking moves them to the Recycle Bin (so they can
+  be brought back). Set recordings (REC SET) are never touched.
 - **Samples in new places:** a set remembers samples outside its own folder by their full path, which another
   computer won't have. When a set opens, Airloom looks for missing samples in the same place under this computer's
   user folder and by name inside the set's folder, and relinks what it finds. For the rest, **Set > Find missing

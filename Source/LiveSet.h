@@ -260,6 +260,11 @@ struct LiveSet
     // it's reported (another interface: its input needs picking). Strips remember the names they
     // find, so the next check is quiet. Returns "Mic: In 3" for moved ones, "Mic (was In 1)" for the rest.
     struct InputCheck { juce::StringArray moved, unmatched; juce::Array<int> changed; };
+
+    // Loops recorded into 'folder' (the WAVs directly in it, not its subfolders such as set recordings)
+    // that nothing uses: not in 'used', and not named in any of 'texts' (e.g. the undo history).
+    static juce::Array<juce::File> unusedRecordings (const juce::File& folder, const juce::Array<juce::File>& used,
+                                                     const juce::StringArray& texts);
     InputCheck matchInputs (const juce::StringArray& deviceInputNames);
 
     // Where samples that aren't at their saved paths are now, e.g. on another computer: the same

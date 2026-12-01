@@ -233,6 +233,28 @@ std::map<juce::String, juce::File> LiveSet::findMoved (const juce::Array<juce::F
     return found;
 }
 
+juce::Array<juce::File> LiveSet::unusedRecordings (const juce::File& folder, const juce::Array<juce::File>& used,
+                                                   const juce::StringArray& texts)
+{
+    juce::Array<juce::File> unused;
+    for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.wav"))
+    {
+        if (used.contains (f))
+            continue;
+        const auto path = f.getFullPathName();
+        bool named = false;
+        for (const auto& text : texts)
+            if (text.contains (path) || text.contains (path.replaceCharacter ('\\', '/')))
+            {
+                named = true;
+                break;
+            }
+        if (! named)
+            unused.add (f);
+    }
+    return unused;
+}
+
 LiveSet::InputCheck LiveSet::matchInputs (const juce::StringArray& names)
 {
     InputCheck result;

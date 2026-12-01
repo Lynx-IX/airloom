@@ -2308,6 +2308,23 @@ namespace FxSelfTest
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
         }
 
+        // ---- Cleaning up recordings ----
+        {
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("AirloomCleanupTest");
+            folder.deleteRecursively();
+            const auto kept = folder.getChildFile ("Loop 1.wav"), undoable = folder.getChildFile ("Loop 2.wav"),
+                       forgotten = folder.getChildFile ("Loop 3.wav"), setRecording = folder.getChildFile ("Sets/Set 2026.wav"),
+                       notAudio = folder.getChildFile ("notes.txt");
+            for (const auto& f : { kept, undoable, forgotten, setRecording, notAudio })
+                f.create();
+
+            const auto unused = LiveSet::unusedRecordings (folder, { kept }, { "<Slot file=\"" + undoable.getFullPathName() + "\"/>" });
+            check (unused.size() == 1 && unused[0] == forgotten,
+                   "Clean up finds only recordings nothing uses: not the set's, not one undo could bring back, not set recordings, "
+                   "not other files (found " + juce::String (unused.size()) + ")");
+            folder.deleteRecursively();
+        }
+
         // ---- Input strips on another interface ----
         {
             LiveSet set;

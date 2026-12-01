@@ -175,6 +175,7 @@ private:
     int relinkMissing (const juce::Array<juce::File>& searchFolders);   // returns how many were found
     int countMissing() const;
     void findMissingSamples();
+    void cleanUpRecordings();   // unused loop recordings to the Recycle Bin, after asking
     void newSet();
     void openSet();
     void openSetFile (const juce::File& file);
