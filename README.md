@@ -124,6 +124,10 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   whole sample. **PLAY** plays the channel itself, and a playing loop crossfades to each change in time. Nothing is
   written into the file - it's saved with the channel - and it works with reverse (the start is where it starts
   playing), smooth loop points and channel FX. Overdubbing a trimmed loop records the trimmed version.
+- **Zooming in the sample editor:** the mouse wheel over the waveform zooms in and out around the pointer, down to
+  5 ms across, where the wave itself shows; **+** / **-**, **WHOLE** (or double-click), and **START** / **END** to jump
+  close in on a trim handle. Shift + wheel, or dragging the waveform, scrolls. The exact start and end times are at the
+  top; the arrow keys move the last handle you touched by 1 ms (10 ms with Shift).
 - **Reverse:** a channel's menu > **Play reversed** flips the sample (it crossfades over if playing). The channel
   shows `REV`. Works with smooth loop points and overdubs; recorded files stay forwards on disk.
 - **Samples that aren't cut as loops:** click the channel name > **Smooth loop point** and pick a blend time

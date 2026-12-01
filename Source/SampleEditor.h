@@ -8,6 +8,8 @@
 // shape its fade in and out, its gain, Normalise and Reset. Nothing is written into the file:
 // each change goes to onChange, which saves it with the channel and plays the new version.
 // The waveform is the sample as it plays (reversed if the channel is), before its trim.
+// It zooms (wheel, + / -, or straight to a handle) down to a few milliseconds across, where
+// the wave itself shows; the arrow keys then nudge the last handle touched by 1 ms.
 class SampleEditor : public juce::Component, private juce::Timer
 {
 public:
@@ -55,9 +57,70 @@ public:
         gain.onValueChange = [this] { shape.gainDb = gain.getValue(); repaint(); if (! gain.isMouseButtonDown()) changed (true); };
         gain.onDragEnd = [this] { changed (true); };
 
+        for (auto* b : { &zoomOutButton, &zoomInButton, &wholeButton, &toStartButton, &toEndButton })
+        {
+            addAndMakeVisible (b);
+            b->setWantsKeyboardFocus (false);
+        }
+        zoomOutButton.setTooltip ("Zoom out (mouse wheel down)");
+        zoomInButton.setTooltip ("Zoom in (mouse wheel up, over the waveform)");
+        wholeButton.setTooltip ("Show the whole sample (or double-click the waveform)");
+        toStartButton.setTooltip ("Zoom in close on the start of the trim");
+        toEndButton.setTooltip ("Zoom in close on the end of the trim");
+        zoomOutButton.onClick = [this] { zoomAround (viewStart + viewLength / 2.0, 2.0); };
+        zoomInButton.onClick = [this] { zoomAround (focusTime(), 0.5); };
+        wholeButton.onClick = [this] { setView (0.0, length); };
+        toStartButton.onClick = [this] { lastHandle = Handle::start; setView (shape.start - 0.05, 0.1); };
+        toEndButton.onClick = [this] { lastHandle = Handle::end; setView (endSeconds() - 0.05, 0.1); };
+
+        setWantsKeyboardFocus (true);
+        buildOverview();
+        viewLength = length;
         buildPeaks();
         setSize (760, 300);
         startTimerHz (8);
+    }
+
+    // What the waveform shows: from 'start', 'seconds' long (kept inside the sample, and at least
+    // a few milliseconds across).
+    void setView (double start, double seconds)
+    {
+        viewLength = juce::jlimit (juce::jmin (length, minViewSeconds), juce::jmax (minViewSeconds, length), seconds);
+        viewStart = juce::jlimit (0.0, juce::jmax (0.0, length - viewLength), start);
+        buildPeaks();
+        repaint();
+    }
+
+    // Zooms by 'factor' (below 1 is in), keeping 'centre' where it is on screen.
+    void zoomAround (double centre, double factor)
+    {
+        const double fraction = viewLength > 0.0 ? (centre - viewStart) / viewLength : 0.5;
+        const double newLength = viewLength * factor;
+        setView (centre - fraction * newLength, newLength);
+    }
+
+    double getViewStart() const    { return viewStart; }
+    double getViewLength() const   { return viewLength; }
+    float xAtTime (double t) const        { return xAt (t); }
+    double timeAtX (float x) const        { return secondsAt (x); }
+    float minAt (int pixel) const   { return juce::isPositiveAndBelow (pixel, (int) lows.size()) ? lows[(size_t) pixel] : 0.0f; }
+    float maxAt (int pixel) const   { return juce::isPositiveAndBelow (pixel, (int) peaks.size()) ? peaks[(size_t) pixel] : 0.0f; }
+
+    // Moves the start or end of the trim by 'seconds' (the arrow keys).
+    void nudge (bool end, double seconds)
+    {
+        if (end)
+        {
+            const double e = juce::jlimit (shape.start + 0.05, length, endSeconds() + seconds);
+            shape.end = e >= length - 0.0005 ? 0.0 : e;
+        }
+        else
+        {
+            shape.start = juce::jlimit (0.0, endSeconds() - 0.05, shape.start + seconds);
+        }
+        shape.fadeIn = juce::jmin (shape.fadeIn, trimmedLength());
+        shape.fadeOut = juce::jmin (shape.fadeOut, trimmedLength() - shape.fadeIn);
+        changed (true);
     }
 
     const SampleShape& getShape() const   { return shape; }
@@ -72,7 +135,8 @@ public:
         g.drawText ("EDIT SAMPLE  -  " + title.toUpperCase(), titleArea, juce::Justification::centredLeft);
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (13.0f));
-        g.drawText (describeLength(), titleArea, juce::Justification::centredRight);
+        g.drawText ("Start " + juce::String (shape.start, 3) + " s   -   End " + juce::String (endSeconds(), 3) + " s   -   "
+                        + describeLength(), titleArea, juce::Justification::centredRight);
 
         // The waveform: dim outside the trim, inside it as it will sound (gain and fades).
         const auto r = wave.toFloat();
@@ -81,27 +145,54 @@ public:
         const float gainNow = juce::Decibels::decibelsToGain ((float) shape.gainDb);
         const double s0 = shape.start, s1 = endSeconds();
 
+        // Each pixel shows the highest and lowest the wave goes there, so zoomed in it's the wave
+        // itself: where a note starts, where it crosses zero.
+        g.setColour (Theme::panelEdge.withAlpha (0.5f));
+        g.fillRect (r.getX(), mid, r.getWidth(), 1.0f);
         for (int x = 0; x < (int) peaks.size(); ++x)
         {
             const double t = secondsAt ((float) wave.getX() + (float) x + 0.5f);
             const bool inside = t >= s0 && t <= s1;
-            float level = peaks[(size_t) x];
+            float hi = peaks[(size_t) x], lo = lows[(size_t) x];
             if (inside)
-                level = juce::jmin (1.0f, level * gainNow * envelopeAt (t));
+            {
+                const float scale = gainNow * envelopeAt (t);
+                hi = juce::jlimit (-1.0f, 1.0f, hi * scale);
+                lo = juce::jlimit (-1.0f, 1.0f, lo * scale);
+            }
             g.setColour (inside ? colour.withAlpha (0.85f) : Theme::textDim.withAlpha (0.25f));
-            g.fillRect ((float) wave.getX() + (float) x, mid - level * half, 1.0f, juce::jmax (1.0f, 2.0f * level * half));
+            g.fillRect ((float) wave.getX() + (float) x, mid - hi * half, 1.0f, juce::jmax (1.0f, (hi - lo) * half));
+        }
+
+        // How far in it is, and where.
+        if (viewLength < length - 0.0005)
+        {
+            g.setColour (Theme::textDim);
+            g.setFont (juce::FontOptions (11.5f));
+            g.drawText (juce::String (viewStart, 3) + " s", wave.reduced (6, 4), juce::Justification::topLeft);
+            g.drawText (juce::String (viewStart + viewLength, 3) + " s", wave.reduced (6, 4), juce::Justification::topRight);
+            const auto bar = r.withTop (r.getBottom() - 3.0f).withTrimmedLeft (2.0f).withTrimmedRight (2.0f);
+            g.setColour (Theme::panelEdge);
+            g.fillRect (bar);
+            g.setColour (colour.withAlpha (0.7f));
+            g.fillRect (bar.withX (bar.getX() + (float) (viewStart / length) * bar.getWidth())
+                           .withWidth (juce::jmax (3.0f, (float) (viewLength / length) * bar.getWidth())));
         }
 
         // Beat lines for loops, from the trim's start.
         if (loop && beat > 0.0)
-            for (int n = 1; s0 + n * beat < length; ++n)
+            for (int n = juce::jmax (1, (int) std::floor ((viewStart - s0) / beat)); s0 + n * beat < juce::jmin (length, viewStart + viewLength); ++n)
             {
+                if (s0 + n * beat < viewStart)
+                    continue;
                 const float x = xAt (s0 + n * beat);
                 g.setColour (Theme::panelEdge.withAlpha (n % barBeats == 0 ? 0.9f : 0.4f));
                 g.fillRect (x, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
             }
 
-        // Fade curves, then the handles.
+        // Fade curves, then the handles (only what's in view).
+        g.saveState();
+        g.reduceClipRegion (wave.expanded (6, 0));
         juce::Path fades;
         fades.startNewSubPath (xAt (s0), r.getBottom() - 2.0f);
         for (int i = 0; i <= 24; ++i)
@@ -136,9 +227,10 @@ public:
         drawFadeHandle (s1 - shape.fadeOut, dragging == Handle::fadeOut);
 
         // The hint under the waveform.
+        g.restoreState();
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Drag the bars at the edges to trim, the dots at the top to fade. The file itself is never changed.",
+        g.drawText ("Drag the edge bars to trim, the dots to fade. Wheel zooms; arrow keys nudge 1 ms. The file is never changed.",
                     hintArea, juce::Justification::centredLeft);
     }
 
@@ -149,9 +241,15 @@ public:
         area.removeFromTop (6);
         auto controls = area.removeFromBottom (30);
         area.removeFromBottom (4);
-        hintArea = area.removeFromBottom (18);
+        auto hintRow = area.removeFromBottom (22);
         area.removeFromBottom (4);
         wave = area;
+        for (auto* b : { &toEndButton, &toStartButton, &wholeButton, &zoomInButton, &zoomOutButton })
+        {
+            b->setBounds (hintRow.removeFromRight (b == &zoomInButton || b == &zoomOutButton ? 28 : 56));
+            hintRow.removeFromRight (4);
+        }
+        hintArea = hintRow;
 
         playButton.setBounds (controls.removeFromLeft (80));
         controls.removeFromLeft (12);
@@ -173,11 +271,52 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         dragging = handleAt (e.position);
+        if (dragging == Handle::start || dragging == Handle::end)
+            lastHandle = dragging;
+        panFrom = viewStart;
+        grabKeyboardFocus();
         repaint();
+    }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (wave.contains (e.getPosition()) && handleAt (e.position) == Handle::none)
+            setView (0.0, length);
+    }
+
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (! wave.contains (e.getPosition()))
+            return;
+        if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
+        {
+            const float amount = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
+            setView (viewStart - amount * viewLength * 0.5, viewLength);
+        }
+        else if (w.deltaY != 0.0f)
+        {
+            zoomAround (secondsAt (e.position.x), w.deltaY > 0 ? 0.7 : 1.0 / 0.7);
+        }
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        const bool left = key.isKeyCode (juce::KeyPress::leftKey), right = key.isKeyCode (juce::KeyPress::rightKey);
+        if ((! left && ! right) || (lastHandle != Handle::start && lastHandle != Handle::end))
+            return false;
+        const double step = key.getModifiers().isShiftDown() ? 0.01 : 0.001;
+        nudge (lastHandle == Handle::end, left ? -step : step);
+        return true;
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        // Dragging the waveform itself (not a handle) scrolls it, when zoomed in.
+        if (dragging == Handle::none && wave.contains (e.getMouseDownPosition()))
+        {
+            setView (panFrom - e.getDistanceFromDragStartX() / (double) juce::jmax (1, wave.getWidth()) * viewLength, viewLength);
+            return;
+        }
         if (dragging == Handle::none || clip == nullptr)
             return;
 
@@ -285,8 +424,15 @@ private:
         return juce::jlimit (0.0f, 1.0f, e);
     }
 
-    float xAt (double t) const        { return (float) wave.getX() + (float) (t / juce::jmax (0.001, length)) * (float) wave.getWidth(); }
-    double secondsAt (float x) const  { return (double) (x - (float) wave.getX()) / juce::jmax (1, wave.getWidth()) * length; }
+    float xAt (double t) const        { return (float) wave.getX() + (float) ((t - viewStart) / juce::jmax (1.0e-6, viewLength)) * (float) wave.getWidth(); }
+    double secondsAt (float x) const  { return viewStart + (double) (x - (float) wave.getX()) / juce::jmax (1, wave.getWidth()) * viewLength; }
+
+    // Where + zooms in: the handle last touched, if it's in view, else the middle.
+    double focusTime() const
+    {
+        const double t = lastHandle == Handle::end ? endSeconds() : lastHandle == Handle::start ? shape.start : -1.0;
+        return t >= viewStart && t <= viewStart + viewLength ? t : viewStart + viewLength / 2.0;
+    }
 
     // The nearest point within 3 ms where the sound crosses zero, so a cut doesn't click.
     double nearZero (double t) const
@@ -295,7 +441,9 @@ private:
             return t;
         const double sr = clip->sampleRate;
         const auto* d = clip->data.getReadPointer (0);
-        const int n = clip->data.getNumSamples(), centre = juce::jlimit (0, n - 1, (int) (t * sr)), reach = (int) (0.003 * sr);
+        const double pixel = viewLength / juce::jmax (1, wave.getWidth());   // zoomed in, it stays within a few pixels
+        const int n = clip->data.getNumSamples(), centre = juce::jlimit (0, n - 1, (int) (t * sr)),
+                  reach = (int) (juce::jmin (0.003, 3.0 * pixel) * sr);
         for (int k = 0; k <= reach; ++k)
             for (int i : { centre - k, centre + k })
                 if (i > 0 && i < n && (d[i - 1] <= 0.0f) != (d[i] <= 0.0f))
@@ -335,20 +483,66 @@ private:
         return text;
     }
 
-    void buildPeaks()
+    // The highest and lowest of every block of 'overviewBlock' samples, once: drawing a wide view
+    // reads these instead of every sample.
+    void buildOverview()
     {
-        peaks.assign ((size_t) juce::jmax (0, wave.getWidth()), 0.0f);
-        if (clip == nullptr || peaks.empty())
+        overviewHigh.clear();
+        overviewLow.clear();
+        if (clip == nullptr)
             return;
         const int n = clip->data.getNumSamples();
-        for (size_t x = 0; x < peaks.size(); ++x)
+        for (int from = 0; from < n; from += overviewBlock)
         {
-            const int from = (int) ((double) x / (double) peaks.size() * n);
-            const int to = juce::jmax (from + 1, (int) ((double) (x + 1) / (double) peaks.size() * n));
-            float peak = 0.0f;
+            float hi = 0.0f, lo = 0.0f;
             for (int ch = 0; ch < clip->data.getNumChannels(); ++ch)
-                peak = juce::jmax (peak, clip->data.getMagnitude (ch, from, juce::jmin (to, n) - from));
-            peaks[x] = peak;
+            {
+                const auto range = juce::FloatVectorOperations::findMinAndMax (clip->data.getReadPointer (ch, from), juce::jmin (overviewBlock, n - from));
+                hi = juce::jmax (hi, range.getEnd());
+                lo = juce::jmin (lo, range.getStart());
+            }
+            overviewHigh.push_back (hi);
+            overviewLow.push_back (lo);
+        }
+    }
+
+    void buildPeaks()
+    {
+        const auto width = (size_t) juce::jmax (0, wave.getWidth());
+        peaks.assign (width, 0.0f);
+        lows.assign (width, 0.0f);
+        if (clip == nullptr || width == 0)
+            return;
+
+        const double sr = clip->sampleRate;
+        const int n = clip->data.getNumSamples();
+        const double first = viewStart * sr, perPixel = viewLength * sr / (double) width;
+        for (size_t x = 0; x < width; ++x)
+        {
+            const int from = juce::jlimit (0, n - 1, (int) (first + (double) x * perPixel));
+            const int to = juce::jlimit (from + 1, n, (int) (first + (double) (x + 1) * perPixel));
+            float hi = 0.0f, lo = 0.0f;
+            if (perPixel >= overviewBlock * 2 && ! overviewHigh.empty())
+            {
+                for (int b = from / overviewBlock; b <= (to - 1) / overviewBlock && b < (int) overviewHigh.size(); ++b)
+                {
+                    hi = juce::jmax (hi, overviewHigh[(size_t) b]);
+                    lo = juce::jmin (lo, overviewLow[(size_t) b]);
+                }
+            }
+            else
+            {
+                for (int ch = 0; ch < clip->data.getNumChannels(); ++ch)
+                {
+                    const auto range = juce::FloatVectorOperations::findMinAndMax (clip->data.getReadPointer (ch, from), to - from);
+                    hi = juce::jmax (hi, range.getEnd());
+                    lo = juce::jmin (lo, range.getStart());
+                }
+                if (perPixel < 1.0)   // fewer samples than pixels: the line between them, not a flat step
+                    hi = lo = clip->data.getSample (0, from);
+            }
+            peaks[x] = hi;
+            lows[x] = lo;
         }
     }
 
@@ -361,8 +555,13 @@ private:
     int barBeats;
 
     juce::Rectangle<int> titleArea, hintArea, wave;
-    std::vector<float> peaks;
-    Handle dragging = Handle::none;
+    std::vector<float> peaks, lows;          // per pixel of the view: highest and lowest
+    std::vector<float> overviewHigh, overviewLow;
+    static constexpr int overviewBlock = 256;
+    static constexpr double minViewSeconds = 0.005;   // the furthest in: 5 ms across
+    double viewStart = 0.0, viewLength = 0.0, panFrom = 0.0;
+    Handle dragging = Handle::none, lastHandle = Handle::none;
+    juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" }, wholeButton { "WHOLE" }, toStartButton { "START" }, toEndButton { "END" };
 
     juce::TextButton playButton { "PLAY" }, normaliseButton { "NORMALISE" }, resetButton { "RESET" };
     juce::ToggleButton snapButton;

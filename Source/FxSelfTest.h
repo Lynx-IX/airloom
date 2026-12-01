@@ -2064,6 +2064,37 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (image, out), "Sample editor drawn to " + file.getFullPathName());
+            // Zoomed: down to milliseconds across, positions exact, the wave itself showing.
+            editor.setView (1.0, 0.01);
+            const double back10 = editor.timeAtX (editor.xAtTime (1.004));
+            bool crossesZero = false;
+            for (int x = 0; x < 700; ++x)
+                crossesZero = crossesZero || (editor.minAt (x) < -0.1f && editor.maxAt (x) > 0.1f) || editor.maxAt (x) < -0.1f;
+            check (std::abs (editor.getViewStart() - 1.0) < 1.0e-9 && std::abs (editor.getViewLength() - 0.01) < 1.0e-9
+                       && std::abs (back10 - 1.004) < 1.0e-6 && crossesZero,
+                   "Sample editor zooms to 10 ms across, maps time and screen exactly, and shows the wave going below zero");
+
+            editor.setView (0.0, 4.0);
+            const float xBefore = editor.xAtTime (1.5);
+            editor.zoomAround (1.5, 0.25);
+            editor.setView (editor.getViewStart(), 1.0e-6);
+            const bool limited = std::abs (editor.getViewLength() - 0.005) < 1.0e-9;
+            editor.setView (0.0, 4.0);
+            editor.zoomAround (1.5, 0.25);
+            check (std::abs (editor.xAtTime (1.5) - xBefore) < 0.5f && std::abs (editor.getViewLength() - 1.0) < 1.0e-9 && limited,
+                   "Zooming keeps the point under the mouse in place, and stops at 5 ms across");
+
+            const double startBefore = editor.getShape().start;
+            editor.nudge (false, 0.001);
+            check (std::abs (editor.getShape().start - startBefore - 0.001) < 1.0e-9, "The arrow keys nudge the trim by exactly 1 ms");
+
+            editor.setView (editor.getShape().start - 0.02, 0.05);
+            const auto zoomed = editor.createComponentSnapshot (editor.getLocalBounds());
+            const auto zoomedFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-sample-editor-zoomed.png");
+            zoomedFile.deleteFile();
+            juce::FileOutputStream zoomedOut (zoomedFile);
+            check (zoomedOut.openedOk() && juce::PNGImageFormat().writeImageToStream (zoomed, zoomedOut),
+                   "Zoomed sample editor drawn to " + zoomedFile.getFullPathName());
         }
 
         // ---- Several armed sources record at once, each on its own track ----
