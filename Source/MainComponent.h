@@ -4,6 +4,7 @@
 #include "UpdateCheck.h"
 #include "MidiClock.h"
 #include "LinkSync.h"
+#include "CueMix.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
 #include "FxPanel.h"
@@ -119,6 +120,14 @@ private:
     int linkPeersShown = -1;
     void setLinkEnabled (bool on);
     void updateLink();
+
+    // The cue (Settings > Cue): outputs 3-4, for headphones - a click, previews, some of the main mix.
+    CueMix cue;
+    std::atomic<bool> cueActive { false };         // on, and the interface has outputs 3-4 open
+    bool cueWanted();
+    void openCueChannels();
+    void updateCue();                              // from the timer: the click's grid and on/off
+    void previewInCue (const juce::File& file);
     void useAnotherAudioDevice();                  // the banner clicked: monitoring off, then Settings > Audio
     juce::uint32 lastRecoveryTry = 0;
     std::atomic<juce::uint32> lastCallbackMs { 0 };   // when the audio thread last ran

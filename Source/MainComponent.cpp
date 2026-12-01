@@ -598,6 +598,28 @@ void MainComponent::showSettings (int tab)
                                      liveSet.layoutWidth == 0, liveDock.isFolded(), pool.isCollapsed());
     panel->onTheme = [this] (int t) { setTheme (t); };
     {
+        auto& page = panel->cuePage;
+        auto* props = settings.getUserSettings();
+        auto* device = deviceManager.getCurrentAudioDevice();
+        const bool canCue = device != nullptr && device->getOutputChannelNames().size() >= 4;
+        page.onToggle.setToggleState (cueWanted(), juce::dontSendNotification);
+        page.status.setText (canCue ? (cueActive.load() ? "On - outputs 3-4" : "Off")
+                                    : "This interface has only two outputs - the cue needs outputs 3-4", juce::dontSendNotification);
+        page.clickBox.setSelectedId (props->getIntValue ("clickMode", 1) + 1, juce::dontSendNotification);
+        page.clickLevel.setValue (props->getDoubleValue ("clickLevel", 0.5), juce::dontSendNotification);
+        page.mainLevel.setValue (props->getDoubleValue ("mainInCue", 0.5), juce::dontSendNotification);
+        page.onToggle.onClick = [this, panel]
+        {
+            settings.getUserSettings()->setValue ("cueOn", panel->cuePage.onToggle.getToggleState());
+            openCueChannels();
+            panel->cuePage.status.setText (cueActive.load() ? "On - outputs 3-4" : cueWanted() ? "Outputs 3-4 aren't available" : "Off",
+                                           juce::dontSendNotification);
+        };
+        page.clickBox.onChange = [this, panel] { settings.getUserSettings()->setValue ("clickMode", panel->cuePage.clickBox.getSelectedId() - 1); };
+        page.clickLevel.onValueChange = [this, panel] { settings.getUserSettings()->setValue ("clickLevel", panel->cuePage.clickLevel.getValue()); };
+        page.mainLevel.onValueChange = [this, panel] { settings.getUserSettings()->setValue ("mainInCue", panel->cuePage.mainLevel.getValue()); };
+    }
+    {
         auto& sync = panel->sync;
         const auto outId = settings.getUserSettings()->getValue ("clockOut"), inId = settings.getUserSettings()->getValue ("clockIn");
         sync.outBox.addItem ("Off", 1);
@@ -729,7 +751,85 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
 
     repaint();
     openAllInputChannels();
+    openCueChannels();
     checkInputChannels();
+}
+
+bool MainComponent::cueWanted()
+{
+    return settings.getUserSettings()->getBoolValue ("cueOn", false);
+}
+
+void MainComponent::openCueChannels()
+{
+    // Outputs 1-2 always; 3-4 too while the cue is on and the interface has them.
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr)
+    {
+        cueActive = false;
+        return;
+    }
+    const bool canCue = device->getOutputChannelNames().size() >= 4;
+    juce::BigInteger wanted;
+    wanted.setRange (0, cueWanted() && canCue ? 4 : 2, true);
+    if (device->getActiveOutputChannels() != wanted)
+    {
+        auto setup = deviceManager.getAudioDeviceSetup();
+        setup.useDefaultOutputChannels = false;
+        setup.outputChannels = wanted;
+        deviceManager.setAudioDeviceSetup (setup, true);
+        device = deviceManager.getCurrentAudioDevice();
+    }
+    cueActive = device != nullptr && cueWanted() && device->getActiveOutputChannels().countNumberOfSetBits() >= 4;
+}
+
+void MainComponent::updateCue()
+{
+    if (! cueActive.load())
+    {
+        cue.setClick (false, 0, 0.0, 4, 0.0f);
+        return;
+    }
+    auto* props = settings.getUserSettings();
+    const int mode = props->getIntValue ("clickMode", 1);   // 0 off, 1 counting in and recording, 2 always
+    const auto state = looper.getState();
+    const bool recordingNow = state == Looper::State::waiting || state == Looper::State::listening
+                           || state == Looper::State::recording || state == Looper::State::finishing;
+    const bool on = mode == 2 || (mode == 1 && recordingNow);
+    cue.setClick (on, beatAnchor, currentSampleRate > 0.0 ? 60.0 / liveSet.bpm * currentSampleRate : 0.0, liveSet.beatsPerBar,
+                  (float) props->getDoubleValue ("clickLevel", 0.5));
+    cue.setMainLevel ((float) props->getDoubleValue ("mainInCue", 0.5));
+}
+
+void MainComponent::previewInCue (const juce::File& file)
+{
+    if (! cueActive.load())
+    {
+        errorMessage = "Previewing needs the cue output on (Settings > Cue) and an interface with outputs 3-4";
+        return;
+    }
+    if (auto it = clipCache.find (clipKey (file, 0.0, false)); it != clipCache.end())
+    {
+        cue.play (it->second);
+        infoMessage = "Previewing " + file.getFileNameWithoutExtension() + " in the cue";
+        return;
+    }
+    juce::Component::SafePointer<MainComponent> safe (this);
+    auto* formats = &formatManager;
+    loader.addJob ([safe, formats, file]
+    {
+        juce::String error;
+        auto clip = loadLoopClip (file, *formats, error);
+        juce::MessageManager::callAsync ([safe, clip, error, file]
+        {
+            if (auto* self = safe.getComponent())
+            {
+                if (clip == nullptr) { self->errorMessage = error; return; }
+                self->cue.play (clip);
+                self->infoMessage = "Previewing " + file.getFileNameWithoutExtension() + " in the cue";
+            }
+        });
+    });
 }
 
 void MainComponent::setLinkEnabled (bool on)
@@ -1029,6 +1129,11 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
     {
         info.clearActiveBufferRegion();
     }
+
+    if (cueActive.load() && buffer.getNumChannels() >= 4)
+        cue.render (buffer.getWritePointer (2, info.startSample), buffer.getWritePointer (3, info.startSample),
+                    buffer.getReadPointer (0, info.startSample), buffer.getReadPointer (1, info.startSample),
+                    info.numSamples, audioClock, currentSampleRate);
 
     lastCallbackMs = juce::Time::getMillisecondCounter();
     setRecorder.write (buffer, info.startSample, info.numSamples);
@@ -5615,6 +5720,21 @@ void MainComponent::showSampleEditor (int row, int slot)
             auto [pr, ps] = liveSet.findSlot (id);
             return ps != nullptr && ps->playing;
         };
+        if (cueActive.load())
+        {
+            auto* raw = editor.get();
+            editor->onCue = [this, clip, raw]
+            {
+                if (cue.isPlaying())
+                {
+                    cue.stop();
+                    return;
+                }
+                const auto& shape = raw->getShape();
+                cue.play (shape.isSet() ? makeShaped (*clip, shape) : clip);
+            };
+            editor->isCueing = [this] { return cue.isPlaying(); };
+        }
         juce::CallOutBox::launchAsynchronously (std::move (editor), card->getScreenBounds(), nullptr);
     });
 }
@@ -6560,6 +6680,8 @@ void MainComponent::showPoolMenu (const juce::Array<juce::File>& files)
     m.addSeparator();
     m.addItem (1, "Remove from samples");
     m.addItem (2, "Show in Explorer", files.size() == 1);
+    m.addItem (3, cue.isPlaying() ? juce::String ("Stop previewing") : juce::String ("Preview in the cue (headphones)"),
+               files.size() == 1 && cueActive.load());
 
     m.showMenuAsync (juce::PopupMenu::Options(), [this, files, folders] (int choice)
     {
@@ -6582,6 +6704,11 @@ void MainComponent::showPoolMenu (const juce::Array<juce::File>& files)
             removeFromPool (files);
 
         if (choice == 2) files[0].revealToUser();
+        if (choice == 3)
+        {
+            if (cue.isPlaying()) cue.stop();
+            else                 previewInCue (files[0]);
+        }
     });
 }
 
@@ -7844,6 +7971,7 @@ void MainComponent::timerCallback()
     updatePerfMeter();
     updateMidiClock();
     updateLink();
+    updateCue();
     updateFireLightShow();
     updateNotifications();
 

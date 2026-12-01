@@ -619,6 +619,19 @@ inputs listed differently (another driver, another order), a strip moves back to
 so. On another interface altogether - a laptop's mic, a friend's interface - a message names the strips to check:
 click an input's name to pick its source. It's said once; after that the new inputs are remembered.
 
+## Headphones: the cue output (click and preview)
+
+**Settings > Cue** sends a cue to outputs 3-4 of the interface, for your headphones - the audience keeps hearing
+outputs 1-2. In it:
+- **The click**, on Airloom's beat grid (it follows the BPM, Link and MIDI clock), beat 1 higher: off, *while counting in
+  and recording*, or always. It's added after MUTE OUT, so an emergency mute silences the room, not your click.
+- **Previews:** **CUE** in the sample editor plays the sample as trimmed, faded and gained, in the cue only - get it
+  right before PLAY sends it out front. A sample's menu in the samples list has **Preview in the cue**.
+- **Some of the main mix** (*Main mix in the cue*), so you hear everything with the click on top.
+
+On a MOTU M4, outputs 3-4 are **LINE OUT 3 and 4** on the back (its headphone socket plays 1-2): use a small mixer or
+headphone amp there, or an adapter from the two jacks to a 3.5 mm socket. An interface with only two outputs has no cue.
+
 ## Sync with other apps (Ableton Link)
 
 **Settings > Sync > Ableton Link** joins a Link session on the same network (wired or Wi-Fi): Ableton Live, Bitwig,

@@ -59,10 +59,11 @@ public:
         layout->setComponentID ("layout");
         tabs.addTab ("Layout", Theme::panel, layout, true);
 
+        tabs.addTab ("Cue", Theme::panel, &cuePage, false);
         tabs.addTab ("Sync", Theme::panel, &sync, false);
         tabs.addTab ("Updates", Theme::panel, &updates, false);
 
-        tabs.setCurrentTabIndex (juce::jlimit (0, 4, tab), false);
+        tabs.setCurrentTabIndex (juce::jlimit (0, 5, tab), false);
         setSize (560, 560);
     }
 
@@ -90,6 +91,64 @@ public:
             layout.removeFromTop (8);
         }
     }
+
+    // The cue output: headphones on outputs 3-4 - a click, previews, and some of the main mix.
+    struct CuePage : public juce::Component
+    {
+        CuePage()
+        {
+            for (auto* c : std::initializer_list<juce::Component*> { &onToggle, &status, &clickLabel, &clickBox, &clickLevelLabel,
+                                                                     &clickLevel, &mainLabel, &mainLevel, &about })
+                addAndMakeVisible (c);
+            onToggle.setButtonText ("Cue output on outputs 3-4 (headphones)");
+            status.setColour (juce::Label::textColourId, Theme::textDim);
+            clickLabel.setText ("Click", juce::dontSendNotification);
+            clickBox.addItem ("Off", 1);
+            clickBox.addItem ("While counting in and recording", 2);
+            clickBox.addItem ("Always", 3);
+            clickLevelLabel.setText ("Click level", juce::dontSendNotification);
+            mainLabel.setText ("Main mix in the cue", juce::dontSendNotification);
+            for (auto* s : { &clickLevel, &mainLevel })
+            {
+                s->setSliderStyle (juce::Slider::LinearHorizontal);
+                s->setRange (0.0, 1.0, 0.01);
+                s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 24);
+                s->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + "%"; };
+            }
+            about.setText ("The cue is for your ears only: the click, samples you preview (CUE in the sample editor, or a "
+                           "sample's menu > Preview), and as much of the main mix as you like - the audience hears outputs 1-2 "
+                           "as always. On a MOTU M4, outputs 3-4 are LINE OUT 3 and 4 on the back (the headphone socket plays "
+                           "1-2): for headphones, an adapter from those two jacks to a 3.5 mm socket, or a small headphone amp.",
+                           juce::dontSendNotification);
+            about.setColour (juce::Label::textColourId, Theme::textDim);
+            about.setFont (juce::FontOptions (13.5f));
+            about.setJustificationType (juce::Justification::topLeft);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (28, 24);
+            auto row = r.removeFromTop (30);
+            onToggle.setBounds (row.removeFromLeft (320));
+            status.setBounds (row);
+            for (auto [label, control] : { std::pair<juce::Component*, juce::Component*> { &clickLabel, &clickBox },
+                                           { &clickLevelLabel, &clickLevel }, { &mainLabel, &mainLevel } })
+            {
+                r.removeFromTop (12);
+                row = r.removeFromTop (30);
+                label->setBounds (row.removeFromLeft (180));
+                control->setBounds (row.removeFromLeft (300));
+            }
+            r.removeFromTop (16);
+            about.setBounds (r.removeFromTop (140));
+        }
+
+        juce::ToggleButton onToggle;
+        juce::Label status, clickLabel, clickLevelLabel, mainLabel, about;
+        juce::ComboBox clickBox;
+        juce::Slider clickLevel, mainLevel;
+    };
+    CuePage cuePage;
 
     // MIDI clock: send Airloom's tempo to another app or device, or follow one.
     struct SyncPage : public juce::Component

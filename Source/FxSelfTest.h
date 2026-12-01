@@ -26,6 +26,7 @@
 #include "UpdateCheck.h"
 #include "MidiClock.h"
 #include "LinkSync.h"
+#include "CueMix.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2309,6 +2310,57 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- The cue output: click, preview, main mix ----
+        {
+            const double sr = 48000.0;
+            auto renderAll = [] (CueMix& cue, juce::int64 from, int samples, float main)
+            {
+                juce::AudioBuffer<float> out (2, samples), mainMix (2, samples);
+                for (int ch = 0; ch < 2; ++ch)
+                    juce::FloatVectorOperations::fill (mainMix.getWritePointer (ch), main, samples);
+                for (int done = 0; done < samples; done += 480)
+                {
+                    const int n = juce::jmin (480, samples - done);
+                    cue.render (out.getWritePointer (0, done), out.getWritePointer (1, done), mainMix.getReadPointer (0, done),
+                                mainMix.getReadPointer (1, done), n, from + done, 48000.0);
+                }
+                return out;
+            };
+            auto loudest = [] (const juce::AudioBuffer<float>& b, int from, int to) { return b.getMagnitude (0, from, to - from); };
+
+            // The click: 120 BPM, bars of 4, from sample 0. Beat 1 louder than beat 2; nothing between beats.
+            CueMix cue;
+            cue.setMainLevel (0.0f);
+            cue.setClick (true, 0, 24000.0, 4, 1.0f);
+            const auto clicks = renderAll (cue, 0, 96000, 0.0f);
+            const float beat1 = loudest (clicks, 0, 1440), beat2 = loudest (clicks, 24000, 25440), between = loudest (clicks, 2000, 23900);
+            check (beat1 > 0.3f && beat2 > 0.1f && beat1 > beat2 * 1.3f && between < 0.0001f,
+                   "The click sounds on each beat, beat 1 accented (" + juce::String (beat1, 2) + " vs " + juce::String (beat2, 2) + "), silent between");
+
+            // Switched on mid-beat: no stray click until the next beat.
+            CueMix late;
+            late.setMainLevel (0.0f);
+            late.setClick (true, 0, 24000.0, 4, 1.0f);
+            const auto fromMidBeat = renderAll (late, 10000, 20000, 0.0f);
+            check (loudest (fromMidBeat, 0, 13900) < 0.0001f && loudest (fromMidBeat, 14000, 15400) > 0.1f,
+                   "Turning the click on mid-beat waits for the next beat");
+
+            // A preview plays once, then stops; the main mix comes through at its level.
+            auto clip = std::make_shared<LoopClip>();
+            clip->sampleRate = sr;
+            clip->data.setSize (2, 1000);
+            for (int ch = 0; ch < 2; ++ch)
+                juce::FloatVectorOperations::fill (clip->data.getWritePointer (ch), 0.4f, 1000);
+            CueMix preview;
+            preview.setMainLevel (0.5f);
+            preview.play (clip);
+            const bool started = preview.isPlaying();
+            const auto heard = renderAll (preview, 0, 2000, 0.2f);
+            check (started && std::abs (heard.getSample (0, 500) - 0.5f) < 0.001f && std::abs (heard.getSample (1, 1500) - 0.1f) < 0.001f
+                       && ! preview.isPlaying(),
+                   "A preview plays once in the cue (with half the main mix under it), then stops");
         }
 
         // ---- Ableton Link ----

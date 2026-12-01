@@ -15,6 +15,8 @@ class SampleEditor : public juce::Component, private juce::Timer
 public:
     std::function<void (const SampleShape&)> onChange;
     std::function<void()> onPlay;          // PLAY / STOP: the channel itself
+    std::function<void()> onCue;           // CUE: hear the trimmed sample in the cue output only (set when there is one)
+    std::function<bool()> isCueing;
     std::function<bool()> isPlaying;
 
     // beatSeconds > 0 and isLoop: the end can snap so the loop is a whole number of beats.
@@ -31,6 +33,10 @@ public:
             b->setWantsKeyboardFocus (false);
         }
         playButton.onClick = [this] { if (onPlay) onPlay(); };
+        addChildComponent (cueButton);
+        cueButton.setWantsKeyboardFocus (false);
+        cueButton.setTooltip ("Hear the trimmed sample in your headphones (the cue output) only - the audience doesn't");
+        cueButton.onClick = [this] { if (onCue) onCue(); };
         normaliseButton.setTooltip ("Gain that brings the loudest moment to just under full scale");
         normaliseButton.onClick = [this] { normalise(); };
         resetButton.setTooltip ("Back to the whole sample, no fades, no gain");
@@ -252,6 +258,12 @@ public:
         hintArea = hintRow;
 
         playButton.setBounds (controls.removeFromLeft (80));
+        if (onCue)
+        {
+            controls.removeFromLeft (6);
+            cueButton.setBounds (controls.removeFromLeft (64));
+        }
+        cueButton.setVisible (onCue != nullptr);
         controls.removeFromLeft (12);
         resetButton.setBounds (controls.removeFromRight (80));
         controls.removeFromRight (8);
@@ -378,6 +390,9 @@ private:
 
     void timerCallback() override
     {
+        const bool cueing = isCueing && isCueing();
+        cueButton.setColour (juce::TextButton::buttonColourId, cueing ? Theme::warn : Theme::raised);
+        cueButton.setColour (juce::TextButton::textColourOffId, cueing ? Theme::background : Theme::text);
         const bool on = isPlaying && isPlaying();
         playButton.setButtonText (on ? "STOP" : "PLAY");
         playButton.setColour (juce::TextButton::buttonColourId, on ? colour : Theme::raised);
@@ -563,7 +578,7 @@ private:
     Handle dragging = Handle::none, lastHandle = Handle::none;
     juce::TextButton zoomOutButton { "-" }, zoomInButton { "+" }, wholeButton { "WHOLE" }, toStartButton { "START" }, toEndButton { "END" };
 
-    juce::TextButton playButton { "PLAY" }, normaliseButton { "NORMALISE" }, resetButton { "RESET" };
+    juce::TextButton playButton { "PLAY" }, normaliseButton { "NORMALISE" }, resetButton { "RESET" }, cueButton { "CUE" };
     juce::ToggleButton snapButton;
     juce::Label gainLabel;
     juce::Slider gain;
