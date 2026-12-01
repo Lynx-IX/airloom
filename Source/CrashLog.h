@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "AppFolder.h"
+#include "PluginGuard.h"
 
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -66,20 +67,29 @@ namespace CrashLog
                   + " at 0x" + juce::String::toHexString ((juce::pointer_sized_int) pointers->ExceptionRecord->ExceptionAddress) + where;
        #endif
 
-        writeLine ("CRASH" + where + "\n" + juce::SystemStats::getStackBacktrace());
+        // Inside a plug-in at the time: it's named, here and at the next start.
+        const auto plugin = PluginGuard::current();
+        if (plugin.isNotEmpty())
+            PluginGuard::culpritFile().replaceWithText (plugin);
+        writeLine ("CRASH" + (plugin.isNotEmpty() ? "  in the plug-in " + plugin : juce::String()) + where + "\n" + juce::SystemStats::getStackBacktrace());
     }
 
     // Call first thing at startup.
     inline void start()
     {
         folder().createDirectory();
-        if (runningMarker().existsAsFile())
+        const bool crashed = runningMarker().existsAsFile();
+        if (crashed)
         {
             const auto since = runningMarker().loadFileAsString().trim();
-            previousRunProblem() = "Airloom closed unexpectedly last time" + (since.isNotEmpty() ? " (started " + since + ")" : juce::String())
-                                 + " - details in " + logFile().getFullPathName();
+            const auto plugin = PluginGuard::culpritFile().loadFileAsString().trim();
+            previousRunProblem() = "Airloom closed unexpectedly last time" + (plugin.isNotEmpty() ? " - in the plug-in " + plugin : juce::String())
+                                 + (since.isNotEmpty() ? " (started " + since + ")" : juce::String())
+                                 + ". Details in " + logFile().getFullPathName();
             writeLine ("Previous run (started " + since + ") ended without quitting");
         }
+        PluginGuard::culpritFile().deleteFile();
+        PluginGuard::afterStart (crashed);
         runningMarker().replaceWithText (juce::Time::getCurrentTime().toString (true, true, true, true));
         juce::SystemStats::setApplicationCrashHandler (onCrash);
     }

@@ -205,6 +205,7 @@ private:
     static inline TempoPlayHead playHead;
 
     std::unique_ptr<juce::AudioPluginInstance> plugin;   // swapped under pluginLock
+    std::atomic<int> guardName { -1 };                   // its name for the crash handler (PluginGuard)
     juce::SpinLock pluginLock;
     juce::AudioBuffer<float> pluginBuffer, stereo;       // audio thread (swapped under pluginLock)
     juce::MidiMessageCollector collector;

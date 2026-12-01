@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "PluginGuard.h"
 
 // An effect plug-in in a signal path (an input, a group or the master). setPlugin()
 // prepares the newcomer first, so the audio thread never waits long, and hands back the
@@ -26,6 +27,7 @@ public:
 
     std::unique_ptr<juce::AudioPluginInstance> setPlugin (std::unique_ptr<juce::AudioPluginInstance> newPlugin)
     {
+        guardName = newPlugin != nullptr ? PluginGuard::nameSlot (newPlugin->getName()) : -1;
         juce::AudioBuffer<float> newBuffer;
         if (newPlugin != nullptr)
         {
@@ -70,7 +72,10 @@ public:
             view.copyFrom (1, 0, stereo, 1, startSample + done, n);
 
             noMidi.clear();
-            plugin->processBlock (view, noMidi);
+            {
+                const PluginGuard::Inside inside (PluginGuard::inAudio, guardName.load (std::memory_order_relaxed));
+                plugin->processBlock (view, noMidi);
+            }
 
             stereo.copyFrom (0, startSample + done, view, 0, 0, n);
             stereo.copyFrom (1, startSample + done, view, stereoOut ? 1 : 0, 0, n);
@@ -85,6 +90,7 @@ private:
     }
 
     std::unique_ptr<juce::AudioPluginInstance> plugin;   // swapped under lock
+    std::atomic<int> guardName { -1 };                   // its name for the crash handler (PluginGuard)
     juce::SpinLock lock;
     juce::AudioBuffer<float> buffer;                     // swapped under lock
     juce::MidiBuffer noMidi;

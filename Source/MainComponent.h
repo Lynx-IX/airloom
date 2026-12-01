@@ -176,6 +176,9 @@ private:
     int countMissing() const;
     void findMissingSamples();
     void cleanUpRecordings();   // unused loop recordings to the Recycle Bin, after asking
+    std::vector<std::function<void()>> skippedLoads;   // plug-ins not loaded because they crashed loading last time
+    juce::String playingNow;                         // the playing loops' uids, noted every few seconds (for after a crash)
+    void offerRestartAfterCrash();
     void newSet();
     void openSet();
     void openSetFile (const juce::File& file);

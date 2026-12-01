@@ -598,6 +598,10 @@ minidump in `Crashes\`. If it closed any other way without quitting, the next st
 those files to find the cause - the dump is read against `Airloom.pdb`, which the build writes beside Airloom.exe
 (not packaged). `Airloom.exe --crash-test` checks the log by crashing on purpose.
 
+
+**When a plug-in crashes**, it takes Airloom with it (they run together). The next start says which plug-in it was,
+and if loops were playing it offers to start them again. A plug-in that crashed Airloom *while loading* isn't loaded
+again until you choose **Set > Load plug-ins that crashed** - so a set with one can't crash Airloom at every start.
 ## Low latency (ASIO)
 
 Through Windows Audio there's a noticeable delay between playing and hearing. For live playing, open

@@ -47,6 +47,7 @@ public:
         {
             juce::SystemStats::setApplicationCrashHandler (CrashLog::onCrash);
             CrashLog::writeLine ("crash test starting");
+            const PluginGuard::Inside inside (PluginGuard::inAudio, PluginGuard::nameSlot ("Crash Test Plug-in"));
             volatile int* nowhere = nullptr;
             *nowhere = 1;
         }

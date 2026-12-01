@@ -26,6 +26,7 @@
 #include "UpdateCheck.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
+#include "PluginGuard.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -2306,6 +2307,51 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- Plug-in crashes ----
+        {
+            const int vital = PluginGuard::nameSlot ("Vital"), reverb = PluginGuard::nameSlot ("Valhalla Room");
+            const bool idle = PluginGuard::current().isEmpty();
+            juce::String inAudio, nested, afterNested;
+            {
+                const PluginGuard::Inside a (PluginGuard::inAudio, vital);
+                inAudio = PluginGuard::current();
+                {
+                    const PluginGuard::Inside b (PluginGuard::inAudio, reverb);
+                    nested = PluginGuard::current();
+                }
+                afterNested = PluginGuard::current();
+            }
+            check (idle && inAudio == "Vital" && nested == "Valhalla Room" && afterNested == "Vital" && PluginGuard::current().isEmpty(),
+                   "While Airloom is inside a plug-in, the crash handler can name it (and not once it's out)");
+
+            // The loading list, kept on disk: put the real one aside for the test.
+            const auto loadingBefore = PluginGuard::loadingFile().loadFileAsString(), crashedBefore = PluginGuard::crashedFile().loadFileAsString();
+            PluginGuard::loadingFile().deleteFile();
+            PluginGuard::crashedFile().deleteFile();
+
+            PluginGuard::loading ("VST3-Vital-1", "Vital");
+            PluginGuard::loading ("VST3-Bad-2", "Bad Synth");
+            PluginGuard::loaded ("VST3-Vital-1");
+            PluginGuard::afterStart (false);   // a proper quit: nothing is blamed
+            const bool cleanQuit = ! PluginGuard::crashedBefore ("VST3-Bad-2") && ! PluginGuard::loadingFile().existsAsFile();
+
+            PluginGuard::loading ("VST3-Vital-1", "Vital");
+            PluginGuard::loading ("VST3-Bad-2", "Bad Synth");
+            PluginGuard::loaded ("VST3-Vital-1");
+            PluginGuard::afterStart (true);    // a crash while Bad Synth was still loading
+            const bool blamed = PluginGuard::crashedBefore ("VST3-Bad-2") && ! PluginGuard::crashedBefore ("VST3-Vital-1")
+                             && PluginGuard::crashedNames() == juce::StringArray ("Bad Synth");
+            PluginGuard::forgetCrashes();
+            const bool forgotten = ! PluginGuard::crashedBefore ("VST3-Bad-2");
+
+            PluginGuard::loadingFile().deleteFile();
+            if (loadingBefore.isNotEmpty()) PluginGuard::loadingFile().replaceWithText (loadingBefore);
+            if (crashedBefore.isNotEmpty()) PluginGuard::crashedFile().replaceWithText (crashedBefore);
+
+            check (cleanQuit && blamed && forgotten,
+                   "A plug-in still loading when Airloom crashed is skipped from then on (not after a proper quit) until it's tried again");
         }
 
         // ---- Cleaning up recordings ----

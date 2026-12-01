@@ -1,4 +1,5 @@
 #include "InstrumentChannel.h"
+#include "PluginGuard.h"
 
 InstrumentChannel::InstrumentChannel()
 {
@@ -35,6 +36,7 @@ void InstrumentChannel::release()
 
 std::unique_ptr<juce::AudioPluginInstance> InstrumentChannel::setPlugin (std::unique_ptr<juce::AudioPluginInstance> newPlugin)
 {
+    guardName = newPlugin != nullptr ? PluginGuard::nameSlot (newPlugin->getName()) : -1;
     // Prepare the newcomer and its buffers before swapping, so the audio thread never waits long.
     juce::AudioBuffer<float> newPluginBuffer, newStereo (2, blockSize);
 
@@ -174,7 +176,10 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
         // A view onto the preallocated buffer at this chunk's length: no allocation.
         juce::AudioBuffer<float> view (pluginBuffer.getArrayOfWritePointers(), pluginChannels, n);
         view.clear();
-        plugin->processBlock (view, midi);
+        {
+            const PluginGuard::Inside inside (PluginGuard::inAudio, guardName.load (std::memory_order_relaxed));
+            plugin->processBlock (view, midi);
+        }
 
         stereo.copyFrom (0, 0, view, 0, 0, n);
         stereo.copyFrom (1, 0, view, plugin->getTotalNumOutputChannels() > 1 ? 1 : 0, 0, n);

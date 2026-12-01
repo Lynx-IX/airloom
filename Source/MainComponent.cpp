@@ -64,7 +64,11 @@ namespace
         {
             setUsingNativeTitleBar (true);
 
-            juce::AudioProcessorEditor* editor = plugin.createEditorIfNeeded();
+            juce::AudioProcessorEditor* editor = nullptr;
+            {
+                const PluginGuard::Inside inside (PluginGuard::inMain, PluginGuard::nameSlot (plugin.getName()));
+                editor = plugin.createEditorIfNeeded();
+            }
             if (editor == nullptr)
                 editor = new juce::GenericAudioProcessorEditor (plugin);
 
@@ -460,7 +464,12 @@ MainComponent::MainComponent()
     startedMs = juce::Time::getMillisecondCounter();
     setStageMode (settings.getUserSettings()->getBoolValue ("stageMode", false));
     if (startupWarning.isNotEmpty())
+    {
         errorMessage = startupWarning;
+        // After a crash: the loops that were playing, offered back once the set is up.
+        juce::Component::SafePointer<MainComponent> safe (this);
+        juce::Timer::callAfterDelay (2500, [safe] { if (auto* self = safe.getComponent()) self->offerRestartAfterCrash(); });
+    }
 
     startTimerHz (30);
 }
@@ -939,6 +948,8 @@ void MainComponent::showSetMenu()
     if (const int missing = countMissing(); missing > 0)
         m.addItem (18, "Find missing samples (" + juce::String (missing) + ")...");
     m.addItem (19, "Clean up recordings...");
+    if (const auto crashed = PluginGuard::crashedNames(); ! crashed.isEmpty())
+        m.addItem (20, "Load plug-ins that crashed (" + crashed.joinIntoString (", ") + ")");
     m.addSeparator();
     m.addItem (5, "Show set folder", saved);
     m.addItem (11, "Show backups", saved && liveSet.getFolder().getChildFile ("Backups").isDirectory());
@@ -973,6 +984,15 @@ void MainComponent::showSetMenu()
         if (r == 11) liveSet.getFolder().getChildFile ("Backups").revealToUser();
         if (r == 18) findMissingSamples();
         if (r == 19) cleanUpRecordings();
+        if (r == 20)
+        {
+            PluginGuard::forgetCrashes();
+            auto retries = std::exchange (skippedLoads, {});
+            for (auto& retry : retries)
+                retry();
+            infoMessage = retries.empty() ? juce::String ("They'll load the next time a set uses them")
+                                          : "Loading " + juce::String ((int) retries.size()) + (retries.size() == 1 ? " plug-in" : " plug-ins") + " again";
+        }
         if (r >= 400 && r < 400 + recentSets().size()) openSetFile (juce::File (recentSets()[r - 400]));
         if (r == 3) saveSet (false);
         if (r == 4) saveSet (true);
@@ -1756,6 +1776,35 @@ int MainComponent::relinkMissing (const juce::Array<juce::File>& searchFolders)
     if (! moved.empty())
         liveSet.relocate (moved);
     return (int) moved.size();
+}
+
+void MainComponent::offerRestartAfterCrash()
+{
+    const auto uids = juce::StringArray::fromTokens (settings.getUserSettings()->getValue ("playingLoops"), ",", "");
+    std::vector<std::pair<int, int>> loops;
+    for (const auto& uid : uids)
+    {
+        int r = -1, s = -1;
+        if (uid.isNotEmpty() && findSlotByUid (uid, r, s))
+            loops.push_back ({ r, s });
+    }
+    if (loops.empty())
+        return;
+
+    askChoice ("Airloom closed unexpectedly",
+               CrashLog::previousRunProblem().upToFirstOccurrenceOf (". Details", false, false) + ".\n\n"
+                   + juce::String ((int) loops.size()) + (loops.size() == 1 ? " loop was" : " loops were") + " playing. Start "
+                   + (loops.size() == 1 ? "it" : "them") + " again?",
+               { "Start again", "Not now" },
+               [this, loops] (int choice)
+               {
+                   if (choice != 1)
+                       return;
+                   for (const auto& [r, s] : loops)
+                       if (r < (int) liveSet.rows.size() && s < (int) liveSet.rows[(size_t) r].slots.size()
+                           && ! liveSet.rows[(size_t) r].slots[(size_t) s].playing)
+                           playPressed (r, s);
+               });
 }
 
 void MainComponent::cleanUpRecordings()
@@ -4499,9 +4548,26 @@ void MainComponent::loadInstrumentPlugin (int i, const juce::PluginDescription& 
     juce::Component::SafePointer<MainComponent> safe (this);
     const int generation = instrumentGeneration;
 
-    pluginFormats.createPluginInstanceAsync (description, currentSampleRate, currentBlockSize,
-        [safe, i, state, generation, name = description.name] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+    // One that crashed Airloom while loading last time waits to be tried again (Set menu).
+    const auto id = description.createIdentifierString();
+    if (PluginGuard::crashedBefore (id))
+    {
+        instrumentLoading[(size_t) i] = false;
+        skippedLoads.push_back ([this, i, description, state, generation]
         {
+            if (generation == instrumentGeneration && i < (int) liveSet.instruments.size())
+                loadInstrumentPlugin (i, description, state);
+        });
+        errorMessage = description.name + " wasn't loaded: it crashed Airloom while loading last time. Set > Load plug-ins that crashed, to try again.";
+        updateSourceStrips();
+        return;
+    }
+    PluginGuard::loading (id, description.name);
+
+    pluginFormats.createPluginInstanceAsync (description, currentSampleRate, currentBlockSize,
+        [safe, i, state, generation, id, name = description.name] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+        {
+            PluginGuard::loaded (id);
             auto* self = safe.getComponent();
             if (self == nullptr || generation != self->instrumentGeneration || i >= (int) self->liveSet.instruments.size())
                 return;   // the set changed while this was loading
@@ -5750,9 +5816,23 @@ void MainComponent::loadInputPlugin (int i, const juce::PluginDescription& descr
     juce::Component::SafePointer<MainComponent> safe (this);
     const int generation = inputGeneration;
 
-    pluginFormats.createPluginInstanceAsync (description, currentSampleRate, currentBlockSize,
-        [safe, i, state, generation, name = description.name] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+    const auto id = description.createIdentifierString();
+    if (PluginGuard::crashedBefore (id))
+    {
+        skippedLoads.push_back ([this, i, description, state, generation]
         {
+            if (generation == inputGeneration && i < (int) liveSet.inputs.size())
+                loadInputPlugin (i, description, state);
+        });
+        errorMessage = description.name + " wasn't loaded: it crashed Airloom while loading last time. Set > Load plug-ins that crashed, to try again.";
+        return;
+    }
+    PluginGuard::loading (id, description.name);
+
+    pluginFormats.createPluginInstanceAsync (description, currentSampleRate, currentBlockSize,
+        [safe, i, state, generation, id, name = description.name] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+        {
+            PluginGuard::loaded (id);
             auto* self = safe.getComponent();
             if (self == nullptr || generation != self->inputGeneration || i >= (int) self->liveSet.inputs.size())
                 return;   // the set or its inputs changed while this was loading
@@ -6000,9 +6080,23 @@ void MainComponent::loadInsertPlugin (const juce::String& key, const juce::Plugi
     juce::Component::SafePointer<MainComponent> safe (this);
     const int generation = insertGeneration;
 
-    pluginFormats.createPluginInstanceAsync (description, currentSampleRate, currentBlockSize,
-        [safe, key, state, generation, name = description.name] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+    const auto id = description.createIdentifierString();
+    if (PluginGuard::crashedBefore (id))
+    {
+        skippedLoads.push_back ([this, key, description, state, generation]
         {
+            if (generation == insertGeneration)
+                loadInsertPlugin (key, description, state);
+        });
+        errorMessage = description.name + " wasn't loaded: it crashed Airloom while loading last time. Set > Load plug-ins that crashed, to try again.";
+        return;
+    }
+    PluginGuard::loading (id, description.name);
+
+    pluginFormats.createPluginInstanceAsync (description, currentSampleRate, currentBlockSize,
+        [safe, key, state, generation, id, name = description.name] (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+        {
+            PluginGuard::loaded (id);
             auto* self = safe.getComponent();
             if (self == nullptr || generation != self->insertGeneration)
                 return;   // the set changed while this was loading
@@ -7721,6 +7815,19 @@ void MainComponent::updatePerfMeter()
     if (now - lastMemoryCheckMs >= 3000)
     {
         lastMemoryCheckMs = now;
+
+        // Which loops are playing, noted so that after a crash they can be offered back.
+        juce::StringArray playing;
+        for (const auto& r : liveSet.rows)
+            for (const auto& s : r.slots)
+                if (s.playing && ! s.oneShot)
+                    playing.add (s.uid);
+        if (const auto text = playing.joinIntoString (","); text != playingNow)
+        {
+            playingNow = text;
+            settings.getUserSettings()->setValue ("playingLoops", text);
+        }
+
         const auto memory = MemoryStats::read();
         if (memory.total > 0)
         {
