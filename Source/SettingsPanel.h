@@ -155,8 +155,9 @@ public:
     {
         SyncPage()
         {
-            for (auto* c : std::initializer_list<juce::Component*> { &linkToggle, &linkStatus, &outLabel, &outBox, &inLabel, &inBox, &about })
+            for (auto* c : std::initializer_list<juce::Component*> { &linkToggle, &linkStatus, &outLabel, &outBox, &inLabel, &inBox, &about, &visualsToggle })
                 addAndMakeVisible (c);
+            visualsToggle.setButtonText ("Send to visuals (LumaTRX) - each loop's level and hits, on this computer");
             linkToggle.setButtonText ("Ableton Link (Live, Bitwig, iPad apps... on this network)");
             linkStatus.setColour (juce::Label::textColourId, Theme::textDim);
             outLabel.setText ("Send MIDI clock to", juce::dontSendNotification);
@@ -189,11 +190,13 @@ public:
             row = r.removeFromTop (30);
             inLabel.setBounds (row.removeFromLeft (180));
             inBox.setBounds (row.removeFromLeft (280));
-            r.removeFromTop (16);
+            r.removeFromTop (12);
+            visualsToggle.setBounds (r.removeFromTop (30));
+            r.removeFromTop (12);
             about.setBounds (r.removeFromTop (180));
         }
 
-        juce::ToggleButton linkToggle;
+        juce::ToggleButton linkToggle, visualsToggle;
         juce::Label linkStatus, outLabel, inLabel, about;
         juce::ComboBox outBox, inBox;
     };

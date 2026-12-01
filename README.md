@@ -673,6 +673,14 @@ others. Alone, Airloom keeps its own tempo. Loops that follow the tempo are stre
 so it's best to join before starting those. The first time, Windows may ask whether Airloom may use the network: allow it
 on private networks. Settings > Sync shows how many other apps are in the session.
 
+## Visuals that follow each loop (LumaTRX)
+
+**Settings > Sync > Send to visuals** sends what every loop, sample, group, input and instrument is doing - its level,
+its hits (drum hits, plucks), whether it's playing - and the beat, to a visuals app on the same computer, about 30
+times a second. In LumaTRX, an effect's slider can then follow one loop or group (the kick loop, the pads) instead of
+the whole mix. It sends numbers, not audio, so it costs nothing you'd notice. The format is in `docs/visuals-feed.md`,
+for any app that wants to listen (UDP on this computer, port 9123).
+
 ## Sync with other apps and gear (MIDI clock)
 
 **Settings > Sync** shares the tempo over MIDI clock, which FL Studio, drum machines and most music software understand.

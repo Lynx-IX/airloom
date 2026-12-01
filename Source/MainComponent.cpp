@@ -275,6 +275,7 @@ MainComponent::MainComponent()
     updateButton.onClick = [] { juce::URL (UpdateCheck::shopUrl).launchInDefaultBrowser(); };
     if (const auto out = settings.getUserSettings()->getValue ("clockOut"); out.isNotEmpty())  setClockOut (out);
     if (settings.getUserSettings()->getBoolValue ("linkOn", false))                         setLinkEnabled (true);
+    visuals.setEnabled (settings.getUserSettings()->getBoolValue ("visualsFeed", false));
     if (const auto in = settings.getUserSettings()->getValue ("clockIn"); in.isNotEmpty())    setClockIn (in);
     {
         auto* props = settings.getUserSettings();
@@ -732,6 +733,15 @@ void MainComponent::showSettings (int tab)
         sync.linkStatus.setText (! link.isEnabled() ? juce::String ("Off")
                                  : link.peers() == 0 ? juce::String ("On - no other apps yet")
                                  : "On - " + juce::String (link.peers()) + " other app(s)", juce::dontSendNotification);
+        sync.visualsToggle.setToggleState (visuals.isEnabled(), juce::dontSendNotification);
+        sync.visualsToggle.onClick = [this, panel]
+        {
+            const bool on = panel->sync.visualsToggle.getToggleState();
+            visuals.setEnabled (on);
+            settings.getUserSettings()->setValue ("visualsFeed", on);
+            infoMessage = on ? juce::String ("Sending each loop's level and hits to visuals apps on this computer (port 9123)")
+                             : juce::String ("Stopped sending to visuals apps");
+        };
         sync.linkToggle.onClick = [this, panel]
         {
             setLinkEnabled (panel->sync.linkToggle.getToggleState());
@@ -8342,6 +8352,13 @@ void MainComponent::timerCallback()
     for (auto& p : incoming)
         handleMidi (p.device, p.message);
 
+    const bool feeding = visuals.isEnabled();
+    if (feeding)
+    {
+        bool recording = false;
+        visuals.begin (liveSet.bpm, currentBeatPosition (recording), liveSet.beatsPerBar, anyLoopPlaying());
+    }
+
     for (int i = 0; i < rowViews.size() && i < (int) liveSet.rows.size(); ++i)
     {
         auto& row = liveSet.rows[(size_t) i];
@@ -8350,9 +8367,18 @@ void MainComponent::timerCallback()
         const auto [l, r] = engine.takePeaks();
         rowViews[i]->strip.meter.pushPeak (0, l);
         rowViews[i]->strip.meter.pushPeak (1, r);
+        if (feeding)
+            visuals.add ("grp:" + row.uid, row.name, {}, "group", juce::jmax (l, r), ! row.muted);
 
         for (int s = 0; s < (int) row.slots.size(); ++s)
-            rowViews[i]->pushChannelPeak (s, engine.takeOwnerPeak (row.slots[(size_t) s].id));
+        {
+            const auto& slot = row.slots[(size_t) s];
+            const float peak = engine.takeOwnerPeak (slot.id);
+            rowViews[i]->pushChannelPeak (s, peak);
+            if (feeding && slot.file != juce::File())
+                visuals.add ("ch:" + slot.uid, slot.label.isNotEmpty() ? slot.label : slot.file.getFileNameWithoutExtension(),
+                             row.name, slot.oneShot ? "sample" : "loop", peak, slot.playing || slot.flashUntil > juce::Time::getMillisecondCounter());
+        }
     }
 
     collectFinishedTake();
@@ -8373,6 +8399,8 @@ void MainComponent::timerCallback()
         const auto [l, r] = instrumentEngines[i]->takePeaks();
         inputsView.instrumentStrips[(int) i]->strip.meter.pushPeak (0, l);
         inputsView.instrumentStrips[(int) i]->strip.meter.pushPeak (1, r);
+        if (feeding)
+            visuals.add ("inst:" + juce::String ((int) i), instrumentName ((int) i), {}, "instrument", juce::jmax (l, r), ! liveSet.instruments[i].muted);
     }
 
     // Keep the instruments' own settings in the autosave (they can change inside their windows).
@@ -8391,6 +8419,8 @@ void MainComponent::timerCallback()
         const auto [l, r] = inputEngines[(size_t) i]->takePeaks();
         inputsView.inputStrips[i]->strip.meter.pushPeak (0, l);
         inputsView.inputStrips[i]->strip.meter.pushPeak (1, r);
+        if (feeding && juce::isPositiveAndBelow (i, (int) liveSet.inputs.size()))
+            visuals.add ("in:" + juce::String (i), liveSet.inputs[(size_t) i].name, {}, "input", juce::jmax (l, r), ! liveSet.inputs[(size_t) i].muted);
     }
 
     for (int g = 0; g < liveGroupViews.size(); ++g)
@@ -8398,10 +8428,19 @@ void MainComponent::timerCallback()
         const auto [l, r] = liveBuses[(size_t) g]->takePeaks();
         liveGroupViews[g]->strip.meter.pushPeak (0, l);
         liveGroupViews[g]->strip.meter.pushPeak (1, r);
+        if (feeding && juce::isPositiveAndBelow (g, (int) liveSet.liveGroups.size()))
+            visuals.add ("live:" + liveSet.liveGroups[(size_t) g].uid, liveSet.liveGroups[(size_t) g].name, {}, "livegroup", juce::jmax (l, r),
+                         ! liveSet.liveGroups[(size_t) g].muted);
     }
 
-    masterStrip.meter.pushPeak (0, masterPeakL.exchange (0.0f));
-    masterStrip.meter.pushPeak (1, masterPeakR.exchange (0.0f));
+    const float masterL = masterPeakL.exchange (0.0f), masterR = masterPeakR.exchange (0.0f);
+    masterStrip.meter.pushPeak (0, masterL);
+    masterStrip.meter.pushPeak (1, masterR);
+    if (feeding)
+    {
+        visuals.add ("master", "Master", {}, "master", juce::jmax (masterL, masterR), true);
+        visuals.send();
+    }
 
     updateRowViews();
 

@@ -28,6 +28,7 @@
 #include "LinkSync.h"
 #include "CueMix.h"
 #include "TimeStretch.h"
+#include "VisualsFeed.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2336,6 +2337,32 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
+        }
+
+        // ---- The visuals feed (docs/visuals-feed.md) ----
+        {
+            VisualsFeed feed;
+            // A kick every 500 ms over a quiet bed, sampled 30 times a second: one hit per kick.
+            int hits = 0;
+            for (int frame = 0; frame < 60; ++frame)
+            {
+                const double ms = frame * 33.3;
+                const bool kick = frame % 15 == 0;
+                hits = feed.countHits ("kick", kick ? 0.9f : 0.05f, ms);
+            }
+            int steady = 0;
+            for (int frame = 0; frame < 60; ++frame)
+                steady = feed.countHits ("pad", 0.4f, frame * 33.3);
+            check (hits == 4 && steady == 1, "The visuals feed counts one hit per kick (" + juce::String (hits) + " in 2 s) and none for a steady pad");
+
+            feed.begin (120.0, 9.5, 4, true);
+            feed.add ("ch:abc", "Kick loop", "Drums", "loop", 0.5f, true);
+            const auto parsed = juce::JSON::parse (feed.text());
+            const auto* src = parsed["sources"].getArray();
+            check (parsed["app"].toString() == "Airloom" && (int) parsed["v"] == 1 && (double) parsed["beat"] == 9.5
+                       && src != nullptr && src->size() == 1 && (*src)[0]["name"].toString() == "Kick loop"
+                       && (*src)[0]["group"].toString() == "Drums" && (bool) (*src)[0]["on"],
+                   "A visuals packet carries the beat and each source's name, group, level and hits as JSON");
         }
 
         // ---- Loops that follow the tempo ----

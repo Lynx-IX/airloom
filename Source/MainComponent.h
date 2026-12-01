@@ -4,6 +4,7 @@
 #include "UpdateCheck.h"
 #include "MidiClock.h"
 #include "LinkSync.h"
+#include "VisualsFeed.h"
 #include "CueMix.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
@@ -116,6 +117,7 @@ private:
 
     // Ableton Link (Settings > Sync): with other apps in the session, Airloom follows its tempo and bar.
     LinkSync link;
+    VisualsFeed visuals;   // Settings > Sync > Send to visuals (docs/visuals-feed.md)
     std::atomic<juce::int64> linkAnchorRaw { 0 };  // audio thread: the session's bar start on the sample clock
     std::atomic<int> outputLatency { 0 };
     bool applyingLink = false;
