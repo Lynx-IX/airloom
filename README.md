@@ -632,7 +632,9 @@ same banner (*AUDIO INTERFACE LOST*): Airloom waits and reconnects by itself.
 Samples and loops stay loaded after they stop, so pressing them again is instant - up to a quarter of the computer's
 memory (between 512 MB and 2 GB); past that, the ones nothing is playing are let go. Point at the **CPU** meter to see how
 much Airloom is using and how much is free. If the computer runs low, a message says so and Airloom lets go of loaded
-samples nothing is playing; closing other programs helps.
+samples nothing is playing; closing other programs helps. A single sample can be as long as the
+computer can hold: about 46 minutes of stereo on a computer with 8 GB or more, about 23 on 4 GB (mono, twice that). A
+longer file is refused with a message saying how long it is - trim or split it in an audio editor.
 
 Once a minute Airloom also notes its memory in `memory-log.csv` in its settings folder (`%APPDATA%\Airloom`, or
 `LiveRig` on older installs) - the time, the set, Airloom's memory and the computer's, how much audio is loaded, loops

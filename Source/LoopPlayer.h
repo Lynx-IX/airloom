@@ -13,7 +13,8 @@ struct LoopClip
 using LoopClipPtr = std::shared_ptr<const LoopClip>;
 
 // Reads a whole audio file into memory. Safe to call from a background thread.
-LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& formats, juce::String& error);
+LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& formats, juce::String& error,
+                          size_t maxBytes = 0);   // 0: as long as this computer can hold (MemoryBudget)
 
 // Makes a sample that wasn't cut as a loop repeat seamlessly: the last
 // 'crossfadeSeconds' are blended into the start, and the result is that much

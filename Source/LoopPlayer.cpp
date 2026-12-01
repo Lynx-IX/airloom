@@ -1,6 +1,7 @@
 #include "LoopPlayer.h"
+#include "MemoryBudget.h"
 
-LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& formats, juce::String& error)
+LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& formats, juce::String& error, size_t maxBytes)
 {
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
 
@@ -16,17 +17,33 @@ LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& form
         return {};
     }
 
-    // 10 minutes of stereo 48k float is ~230 MB; anything longer is probably a mistake.
-    if (reader->lengthInSamples > (juce::int64) (reader->sampleRate * 60.0 * 10.0))
+    // Samples are kept in memory, so they play (and trim, and reverse) instantly: as long as this
+    // computer can hold - half its loop cache (see MemoryBudget).
+    const int channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
+    if (maxBytes == 0)
+        maxBytes = MemoryBudget::maxSampleBytes (juce::SystemStats::getMemorySizeInMegabytes());
+    if (MemoryBudget::sampleBytes (reader->lengthInSamples, channels) > maxBytes
+        || reader->lengthInSamples > (juce::int64) std::numeric_limits<int>::max())
     {
-        error = file.getFileName() + " is longer than 10 minutes";
+        const int minutes = (int) std::ceil ((double) reader->lengthInSamples / reader->sampleRate / 60.0);
+        error = file.getFileName() + " is " + juce::String (minutes) + (minutes == 1 ? " minute" : " minutes") + " long - this computer can hold samples up to about "
+              + juce::String (MemoryBudget::maxSampleMinutes (maxBytes, reader->sampleRate, channels))
+              + " minutes. Trim or split it in an audio editor.";
         return {};
     }
 
     auto clip = std::make_shared<LoopClip>();
     clip->sampleRate = reader->sampleRate;
     clip->file = file;
-    clip->data.setSize ((int) juce::jlimit (1u, 2u, reader->numChannels), (int) reader->lengthInSamples);
+    try
+    {
+        clip->data.setSize (channels, (int) reader->lengthInSamples);
+    }
+    catch (const std::bad_alloc&)
+    {
+        error = "Not enough free memory to load " + file.getFileName() + " - close other programs and try again";
+        return {};
+    }
     reader->read (&clip->data, 0, (int) reader->lengthInSamples, 0, true, true);
     return clip;
 }

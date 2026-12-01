@@ -2309,6 +2309,36 @@ namespace FxSelfTest
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (both, out), "Dialogs drawn to " + file.getFullPathName());
         }
 
+        // ---- Long samples ----
+        {
+            const auto mb = (juce::int64) 1;
+            check (MemoryBudget::maxSampleMinutes (MemoryBudget::maxSampleBytes (16384 * mb), 48000.0, 2) == 46
+                       && MemoryBudget::maxSampleMinutes (MemoryBudget::maxSampleBytes (4096 * mb), 48000.0, 2) == 23
+                       && MemoryBudget::maxSampleMinutes (MemoryBudget::maxSampleBytes (4096 * mb), 48000.0, 1) == 46,
+                   "Samples can be as long as the computer can hold: about 46 minutes of stereo on 8 GB or more, 23 on 4 GB (mono twice that)");
+
+            // A real file: three seconds, refused when the limit is two, loaded when it isn't.
+            const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-long-test.wav");
+            {
+                wav.deleteFile();
+                juce::WavAudioFormat format;
+                std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (new juce::FileOutputStream (wav), 48000.0, 2, 16, {}, 0));
+                juce::AudioBuffer<float> audio (2, 48000 * 3);
+                audio.clear();
+                if (writer != nullptr)
+                    writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+            }
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::String refusedWhy, loadedWhy;
+            const auto refused = loadLoopClip (wav, formats, refusedWhy, MemoryBudget::sampleBytes (48000 * 2, 2));
+            const auto loaded = loadLoopClip (wav, formats, loadedWhy);
+            wav.deleteFile();
+            check (refused == nullptr && refusedWhy.contains ("is 1 minute long") && refusedWhy.contains ("can hold samples up to about 0 minutes")
+                       && loaded != nullptr && loaded->data.getNumSamples() == 48000 * 3 && loadedWhy.isEmpty(),
+                   "A sample longer than the computer can hold is refused with a message saying so: " + refusedWhy);
+        }
+
         // ---- Plug-in crashes ----
         {
             const int vital = PluginGuard::nameSlot ("Vital"), reverb = PluginGuard::nameSlot ("Valhalla Room");

@@ -14,6 +14,21 @@ namespace MemoryBudget
         return (size_t) mb * 1024 * 1024;
     }
 
+    // The most one sample may take in memory: half the loop cache (about 46 minutes of stereo
+    // 48 kHz on a computer with 8 GB or more, about 23 on 4 GB).
+    inline size_t maxSampleBytes (juce::int64 totalMegabytes)   { return loopCacheBytes (totalMegabytes) / 2; }
+
+    inline size_t sampleBytes (juce::int64 lengthInSamples, int channels)
+    {
+        return (size_t) lengthInSamples * (size_t) juce::jlimit (1, 2, channels) * sizeof (float);
+    }
+
+    // How long a sample of this rate and channel count can be, in whole minutes.
+    inline int maxSampleMinutes (size_t maxBytes, double sampleRate, int channels)
+    {
+        return (int) ((double) maxBytes / ((double) sampleBytes (1, channels) * sampleRate * 60.0));
+    }
+
     // Low: under a tenth of the computer's memory free (or under 400 MB). Back to normal above
     // a seventh, so the warning doesn't flicker on and off.
     inline bool isLow (juce::uint64 freeBytes, juce::uint64 totalBytes)
