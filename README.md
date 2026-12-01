@@ -603,6 +603,10 @@ memory (between 512 MB and 2 GB); past that, the ones nothing is playing are let
 much Airloom is using and how much is free. If the computer runs low, a message says so and Airloom lets go of loaded
 samples nothing is playing; closing other programs helps.
 
+Once a minute Airloom also notes its memory in `memory-log.csv` in its settings folder (`%APPDATA%\Airloom`, or
+`LiveRig` on older installs) - the time, the set, Airloom's memory and the computer's, how much audio is loaded, loops
+playing and CPU. Over a long set it shows whether memory levels off; about 2 MB is kept.
+
 ## Updates
 
 Once a day, when it starts, Airloom asks GitHub (where its source code lives) for the latest version number - nothing

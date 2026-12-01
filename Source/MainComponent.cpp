@@ -7580,6 +7580,27 @@ void MainComponent::updatePerfMeter()
             {
                 memoryLow = false;
             }
+
+            // Once a minute, a line in memory-log.csv (in Airloom's folder): over a long set it shows
+            // whether memory levels off or keeps climbing. About 2 MB is kept, the older half moved aside.
+            if (lastMemoryLogMs == 0 || now - lastMemoryLogMs >= 60000)
+            {
+                lastMemoryLogMs = now;
+                const auto log = AppFolder::get().getChildFile ("memory-log.csv");
+                if (log.getSize() > 2 * 1024 * 1024)
+                    log.moveFileTo (log.withFileExtension ("old.csv"));
+                if (! log.existsAsFile())
+                    log.appendText ("time,set,airloom MB,free MB,total MB,cached audio MB,loops playing,cpu %\n");
+                int playing = 0;
+                for (const auto& r : liveSet.rows)
+                    for (const auto& s : r.slots)
+                        playing += s.playing ? 1 : 0;
+                const auto mb = [] (juce::uint64 b) { return juce::String ((juce::int64) (b / (1024 * 1024))); };
+                log.appendText (juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S") + ","
+                                + liveSet.getName().replaceCharacter (',', ' ') + "," + mb (memory.airloom) + "," + mb (memory.free) + ","
+                                + mb (memory.total) + "," + mb (cachedBytes()) + "," + juce::String (playing) + ","
+                                + juce::String (juce::roundToInt ((deviceOpen ? deviceManager.getCpuUsage() : 0.0) * 100.0)) + "\n");
+            }
         }
     }
 }

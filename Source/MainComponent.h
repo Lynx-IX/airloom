@@ -498,7 +498,7 @@ private:
     std::map<juce::String, LoopClipPtr> clipCache;
     std::map<juce::String, std::vector<std::function<void (LoopClipPtr)>>> pendingLoads;
     size_t cachedBytes() const;   // loaded audio in the cache, in bytes
-    juce::uint32 lastMemoryCheckMs = 0;
+    juce::uint32 lastMemoryCheckMs = 0, lastMemoryLogMs = 0;
     bool memoryLow = false;
 
     std::atomic<float> masterTarget { 1.0f };
