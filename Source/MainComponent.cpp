@@ -1345,6 +1345,7 @@ void MainComponent::showSetMenu()
     m.addItem (16, "Manual   (F1)");
     m.addItem (17, "Welcome screen");
     m.addItem (21, "Send a note to the developer   (F9)");
+    m.addItem (22, "Free instruments...");
 
     juce::PopupMenu themes;
     for (int i = 0; i < Theme::numPalettes; ++i)
@@ -1363,6 +1364,7 @@ void MainComponent::showSetMenu()
         if (r == 16) showHelp();
         if (r == 17) showWelcome();
         if (r == 21) showFeedback();
+        if (r == 22) showFreeInstruments();
         if (r == 14) setRearrangeToFit (liveSet.layoutWidth > 0);
         if (r == 13) redo();
         if (r == 11) liveSet.getFolder().getChildFile ("Backups").revealToUser();
@@ -2153,6 +2155,11 @@ void MainComponent::openSet()
 
 void MainComponent::openFromCommandLine (const juce::String& commandLine)
 {
+    if (commandLine.contains ("--get-instruments"))   // Airloom's setup: "Get free instruments" was ticked
+    {
+        showFreeInstruments (true);
+        return;
+    }
     const juce::File file (commandLine.trim().unquoted());
     if (commandLine.trim().isNotEmpty() && juce::File::isAbsolutePath (commandLine.trim().unquoted()) && file.existsAsFile()
         && (LiveSet::isSetFile (file) || LiveSet::isPackFile (file)))
@@ -4929,8 +4936,8 @@ void MainComponent::addInstrument (const juce::String& groupUid, juce::Component
     const auto types = instrumentTypes();
     if (types.isEmpty())
     {
-        infoMessage = "No instruments found yet - scan for your VST3 plug-ins, then press + on an instrument group again";
-        showPluginScanner();
+        infoMessage = "No instruments yet - get free ones here, or press Find my own plug-ins";
+        showFreeInstruments();
         return;
     }
 
@@ -4939,6 +4946,7 @@ void MainComponent::addInstrument (const juce::String& groupUid, juce::Component
     juce::KnownPluginList::addToMenu (m, types, juce::KnownPluginList::sortByManufacturer);
     m.addSeparator();
     m.addItem (1, "Scan for plug-ins...");
+    m.addItem (2, "Free instruments...");
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuTarget != nullptr ? menuTarget : &addRowButton),
                      [this, types, groupUid] (int r)
@@ -4946,6 +4954,11 @@ void MainComponent::addInstrument (const juce::String& groupUid, juce::Component
         if (r == 1)
         {
             showPluginScanner();
+            return;
+        }
+        if (r == 2)
+        {
+            showFreeInstruments();
             return;
         }
 
@@ -5243,6 +5256,46 @@ void MainComponent::showInstrumentMenu (int i)
         applyInstrument (i);
         saveSession();
     });
+}
+
+void MainComponent::showFreeInstruments (bool installAll)
+{
+    auto* panel = new FreeInstrumentsPanel();
+    panel->isKnown = [this] (const FreeInstruments::Entry& e)
+    {
+        const auto pattern = juce::String (e.vst3).upToLastOccurrenceOf (".vst3", false, true);
+        for (const auto& t : knownPlugins.getTypes())
+            if (t.isInstrument && t.name.matchesWildcard (pattern, true))
+                return true;
+        return false;
+    };
+    panel->onScan = [this] { showPluginScanner(); };
+    panel->addPlugins = [this] (const juce::Array<juce::File>& files)
+    {
+        for (auto* format : pluginFormats.getFormats())
+            if (format->getName() == "VST3")
+                for (const auto& f : files)
+                {
+                    juce::OwnedArray<juce::PluginDescription> found;
+                    knownPlugins.scanAndAddFile (f.getFullPathName(), true, found, *format);
+                    for (auto* d : found)
+                        if (d->isInstrument)
+                            infoMessage = d->name + " is ready - press + on an instrument group to add it";
+                }
+    };
+
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (panel);
+    o.dialogTitle = "Free instruments";
+    o.dialogBackgroundColour = Theme::panel;
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    if (auto* w = o.launchAsync())
+        TitleBar::tint (*w);
+    panel->refresh();
+    if (installAll)
+        panel->installAll();
 }
 
 void MainComponent::showPluginScanner()

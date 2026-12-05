@@ -211,7 +211,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 
 Hosted instruments sit in instrument groups (up to 8 instruments in a set).
 
-- **+** on an instrument group lists your VST3 instruments by maker. The first time, it opens the plug-in scanner and scans the
+- **+** on an instrument group lists your VST3 instruments by maker. With none yet, it opens **Free instruments** (below), whose *Find my own plug-ins* scans the
   standard VST3 folder (`C:\Program Files\Common Files\VST3`); a plug-in that crashes while scanning is remembered
   and skipped next time. Rescan any time from an instrument's menu > *Scan for plug-ins*.
 - Each instrument strip has **EDIT** (the plug-in's own window), **ARM** (record it into the looper, with or
@@ -244,6 +244,21 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
   lead.
 - The plug-in and all its settings are saved with the set and reload when you open it. Instruments also receive the
   set's BPM, so their own synced delays and arpeggiators follow TAP.
+
+### Free instruments
+
+No instruments yet, or want more? **Set > Free instruments** (also in the + menu on an instrument group, and a tick box
+in Airloom's setup) offers free instruments, kept out of Airloom's own download so you only get the ones you want:
+
+- **Surge XT** by the Surge Synth Team, **Odin 2** by TheWaveWarden and **Dexed** by Pascal Gauthier and contributors:
+  open source (GNU GPL v3). **Install** fetches the latest Windows installer from the instrument's own GitHub releases
+  (checked against its checksum when GitHub gives one) and starts it; the installer asks before installing, as usual.
+  **Install all three** does them one after another.
+- **Vital** by Matt Tytel and **Zyklop** by Dawesome are free under their own licences and need an account, so
+  **Get it** opens their official pages.
+
+Whatever gets installed (including ones you install from those pages) shows up in Airloom straight away while the
+window is open, with no scanning. Airloom doesn't include or change any of them; thank you to the people who make them.
 
 ## Recording loops
 

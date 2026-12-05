@@ -5,6 +5,7 @@
 #include "MidiClock.h"
 #include "LinkSync.h"
 #include "VisualsFeed.h"
+#include "FreeInstruments.h"
 #include "CueMix.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
@@ -89,6 +90,7 @@ private:
     void styleDialog (juce::AlertWindow& w);
     void showHelp();
     void showFeedback();   // F9: a note to the developer (Feedback.h)
+    void showFreeInstruments (bool installAll = false);   // Set > Free instruments (FreeInstruments.h)
     double lastFeedbackSent = 0.0;
     void showWelcome();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;

@@ -50,3 +50,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+=== Free instruments (not included) ===
+
+Airloom's Free instruments window can fetch these from their makers' official pages; they are not part of
+Airloom and keep their own licences:
+Surge XT - the Surge Synth Team - GNU GPLv3 - https://surge-synthesizer.github.io/
+Odin 2 - TheWaveWarden - GNU GPLv3 - https://thewavewarden.com/odin2
+Dexed - Pascal Gauthier and contributors - GNU GPLv3 - https://asb2m10.github.io/dexed/
+Vital - Matt Tytel - its own licence - https://vital.audio/
+Zyklop - Dawesome - its own licence - https://www.dawesomemusic.com/zyklop

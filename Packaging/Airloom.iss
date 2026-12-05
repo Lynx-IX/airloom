@@ -1,5 +1,5 @@
 ﻿; Airloom's Windows installer (Inno Setup 6: https://jrsoftware.org/isinfo.php).
-; package.ps1 builds it; by hand:  ISCC /DAppVersion=0.9.30 /DExe=<path to Airloom.exe> Packaging\Airloom.iss
+; package.ps1 builds it; by hand:  ISCC /DAppVersion=0.9.31 /DExe=<path to Airloom.exe> Packaging\Airloom.iss
 ;
 ; It installs just for the current user by default (no administrator prompt), into
 ; %LOCALAPPDATA%\Programs\Airloom, with a Start menu entry, an optional desktop shortcut and
@@ -11,7 +11,7 @@
 ; Airloom.exe itself is signed before it gets here (package.ps1 -Sign).
 
 #ifndef AppVersion
-  #define AppVersion "0.9.30"
+  #define AppVersion "0.9.31"
 #endif
 #ifndef Exe
   #define Exe "..\Release\Airloom\Airloom.exe"
@@ -54,6 +54,7 @@ SignedUninstaller=yes
 [Tasks]
 Name: "desktopicon"; Description: "Put a shortcut on the desktop"
 Name: "associate"; Description: "Open Airloom sets (.airloom, .airloompack) with Airloom"
+Name: "instruments"; Description: "Get free instruments: Surge XT, Odin 2 and Dexed (downloaded from their makers, about 240 MB; Airloom opens to do it)"; Flags: unchecked
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -79,4 +80,6 @@ Root: HKA; Subkey: "Software\Classes\Airloom.Pack\DefaultIcon"; ValueType: strin
 Root: HKA; Subkey: "Software\Classes\Airloom.Pack\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Airloom.exe"" ""%1"""; Tasks: associate
 
 [Run]
-Filename: "{app}\Airloom.exe"; Description: "Open Airloom now"; Flags: nowait postinstall skipifsilent
+; With "Get free instruments" ticked, Airloom opens straight to its Free instruments window and fetches them.
+Filename: "{app}\Airloom.exe"; Parameters: "--get-instruments"; Description: "Open Airloom and get the free instruments"; Flags: nowait postinstall skipifsilent runasoriginaluser; Tasks: instruments
+Filename: "{app}\Airloom.exe"; Description: "Open Airloom now"; Flags: nowait postinstall skipifsilent; Tasks: not instruments

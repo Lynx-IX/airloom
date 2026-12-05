@@ -1,6 +1,6 @@
 ﻿cmake_minimum_required(VERSION 3.22)
 
-project(LiveRig VERSION 0.9.30 LANGUAGES C CXX)
+project(LiveRig VERSION 0.9.31 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,7 @@ juce_generate_juce_header(LiveRig)
 target_sources(LiveRig PRIVATE
     Source/Main.cpp
     Source/MainComponent.cpp
+    Source/FreeInstruments.cpp
     Source/LoopPlayer.cpp
     Source/LoopChannel.cpp
     Source/LiveSet.cpp
@@ -84,6 +85,7 @@ target_link_libraries(LiveRig
         juce::juce_audio_formats
         juce::juce_audio_devices
         juce::juce_dsp
+        juce::juce_cryptography
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

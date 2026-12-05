@@ -2,6 +2,7 @@
 #include "FxSelfTest.h"
 #include "PresetProbe.h"
 #include "MainComponent.h"
+#include "FreeInstruments.h"
 #include "Theme.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
@@ -19,6 +20,7 @@ public:
                                                                       || getCommandLineParameters().contains ("--preset-probe")
                                                                       || getCommandLineParameters().contains ("--crash-test")
                                                                       || getCommandLineParameters().contains ("--link-test")
+                                                                      || getCommandLineParameters().contains ("--free-instruments-test")
                                                                       || getCommandLineParameters().contains ("--settings-folder"); }
 
     void initialise (const juce::String& commandLineIn) override
@@ -78,6 +80,40 @@ public:
                 a.setEnabled (false);
                 b.setEnabled (false);
             }
+            report.replaceWithText (result);
+            quit();
+            return;
+        }
+
+        // Development: finds each free instrument's installer on GitHub (nothing is downloaded) and
+        // draws the Free instruments window; writes a report and a picture beside it, and quits.
+        if (commandLine.contains ("--free-instruments-test"))
+        {
+            const juce::File report (commandLine.fromFirstOccurrenceOf ("--free-instruments-test", false, false).trim().unquoted());
+            juce::String result;
+            for (const auto& e : FreeInstruments::all())
+            {
+                if (juce::String (e.repo).isEmpty())
+                {
+                    result << e.name << ": page " << e.page << "\n";
+                    continue;
+                }
+                juce::String url, sha, error;
+                const bool ok = FreeInstruments::resolve (e, url, sha, error);
+                result << e.name << ": " << (ok ? url + (sha.isNotEmpty() ? " (sha256 " + sha.substring (0, 12) + "...)" : " (no checksum)") : "FAILED " + error)
+                       << " - installed: " << FreeInstruments::findInstalled (e).size() << "\n";
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
+            {
+                FreeInstrumentsPanel panel;
+                panel.refresh();
+                const auto image = panel.createComponentSnapshot (panel.getLocalBounds());
+                juce::FileOutputStream out (report.withFileExtension ("png"));
+                out.setPosition (0);
+                out.truncate();
+                juce::PNGImageFormat().writeImageToStream (image, out);
+            }
+            juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
             report.replaceWithText (result);
             quit();
             return;

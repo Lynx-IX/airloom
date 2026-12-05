@@ -29,6 +29,7 @@
 #include "CueMix.h"
 #include "TimeStretch.h"
 #include "VisualsFeed.h"
+#include "FreeInstruments.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2819,6 +2820,32 @@ namespace FxSelfTest
             check (back.instruments.size() == 2 && back.instruments[0].soloed && ! back.instruments[1].soloed
                        && LiveSet::editText (*xml) == LiveSet::editText (*unsoloed.toXml (folder)),
                    "Solos are saved with the set, and pressing SOLO is playing, not an undo step");
+        }
+
+        // ---- Free instruments: the right installers, from their own pages only ----
+        {
+            const auto& list = FreeInstruments::all();
+            auto entry = [&list] (const char* name) -> const FreeInstruments::Entry&
+            {
+                for (const auto& e : list)
+                    if (juce::String (e.name) == name)
+                        return e;
+                return list.front();
+            };
+            const auto& surge = entry ("Surge XT");
+            const auto& odin = entry ("Odin 2");
+            const auto& dexed = entry ("Dexed");
+            const bool picks = juce::String ("surge-xt-win64-1.3.4-setup.exe").matchesWildcard (surge.asset, true)
+                            && ! juce::String ("surge-xt-win32-1.3.4-setup.exe").matchesWildcard (surge.asset, true)
+                            && ! juce::String ("surge-xt-win64-1.3.4-pluginsonly.zip").matchesWildcard (surge.asset, true)
+                            && juce::String ("Odin2.4.1WinInstaller.exe").matchesWildcard (odin.asset, true)
+                            && juce::String ("Dexed-1.1.1-win.exe").matchesWildcard (dexed.asset, true)
+                            && ! juce::String ("Dexed-1.1.1-win.zip").matchesWildcard (dexed.asset, true);
+            const bool official = FreeInstruments::isOfficial (dexed, "https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-win.exe")
+                               && ! FreeInstruments::isOfficial (dexed, "https://github.com/someone/dexed/releases/download/v1/Dexed-win.exe")
+                               && ! FreeInstruments::isOfficial (dexed, "https://example.com/asb2m10/dexed/releases/download/x.exe")
+                               && ! FreeInstruments::isOfficial (entry ("Vital"), "https://github.com//releases/download/x.exe");
+            check (picks && official, "Free instruments fetch the 64-bit Windows installer, and only from the maker's own GitHub releases");
         }
 
         // ---- SOLO per MIDI controller, one at a time ----
