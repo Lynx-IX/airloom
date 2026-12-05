@@ -46,6 +46,7 @@ struct LiveSet
         bool reverse = false;          // play the sample backwards
         SampleShape shape;             // trim, fades and gain (Edit sample...)
         double beats = 0.0;            // > 0: it follows the tempo, lasting this many beats at any BPM
+        int semitones = 0;             // transposed up or down, keeping its length
         FxSettings fx;                 // this channel's own effects, before the row's
         juce::String uid = newUid();   // what MIDI assignments refer to
 
@@ -134,7 +135,7 @@ struct LiveSet
         double faderDb = 0.0;
         bool muted = false;
         bool recordWithFx = true;
-        bool soloed = false;           // when any instrument is soloed, only soloed ones are heard
+        bool soloed = false;           // when one is soloed, the others on the same controller are silent
         FxSettings fx;
         juce::String midiSource;       // the MIDI device that plays it (its name when last seen); empty = every keyboard and Fire
         juce::String midiSourceId;     // that device's USB path, which survives Windows renaming it
@@ -182,6 +183,35 @@ struct LiveSet
     std::vector<Row> rows;
     std::vector<Input> inputs = defaultInputs();
     std::vector<Instrument> instruments;
+
+    // Instrument SOLO works per MIDI controller: soloing one silences the others played from the
+    // same controller (instruments on other controllers carry on), and only one is soloed per
+    // controller at a time - soloing another moves the solo to it.
+    static juce::String controllerOf (const Instrument& inst)
+    {
+        return inst.midiSourceId.isNotEmpty() ? inst.midiSourceId : inst.midiSource;   // empty = every keyboard
+    }
+
+    bool silencedBySolo (int instrument) const
+    {
+        if (! juce::isPositiveAndBelow (instrument, (int) instruments.size()) || instruments[(size_t) instrument].soloed)
+            return false;
+        const auto controller = controllerOf (instruments[(size_t) instrument]);
+        return std::any_of (instruments.begin(), instruments.end(),
+                            [&] (const Instrument& other) { return other.soloed && controllerOf (other) == controller; });
+    }
+
+    void setSolo (int instrument, bool solo)
+    {
+        if (! juce::isPositiveAndBelow (instrument, (int) instruments.size()))
+            return;
+        const auto controller = controllerOf (instruments[(size_t) instrument]);
+        if (solo)
+            for (auto& other : instruments)
+                if (controllerOf (other) == controller)
+                    other.soloed = false;
+        instruments[(size_t) instrument].soloed = solo;
+    }
     std::vector<LiveGroup> liveGroups;
     std::vector<Scene> scenes;
 

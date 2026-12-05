@@ -8,9 +8,10 @@
 // is made once, in the background, so playing it costs no more than any other loop.
 namespace TimeStretch
 {
-    // The loop made 'targetSamples' long (at its own sample rate) without changing its pitch,
-    // seamless across its wrap. nullptr if the loop is too short to stretch.
-    std::shared_ptr<LoopClip> stretchLoop (const LoopClip& source, int targetSamples);
+    // The loop made 'targetSamples' long (at its own sample rate), moved 'semitones' up or down
+    // (0: the same pitch), seamless across its wrap. A one-shot ('loop' false) isn't wrapped: it
+    // starts and ends in silence. nullptr if it's too short to stretch.
+    std::shared_ptr<LoopClip> stretchLoop (const LoopClip& source, int targetSamples, int semitones = 0, bool loop = true);
 
     // How long 'beats' beats last at 'bpm', in samples at 'sampleRate'.
     inline int lengthFor (double beats, double bpm, double sampleRate)

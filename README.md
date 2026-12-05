@@ -232,8 +232,9 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
 - **Rename...** (in its menu) gives an instrument your own name instead - shown on its strip, in the stage view and
   everywhere else, saved with the set. *Name it after its preset* (or *Use the plug-in's name*) goes back, and
   changing the instrument clears it.
-- **SOLO** (beside MUTE) hears only the soloed instruments: the others go quiet and fade back on screen; loops and
-  inputs carry on. Solo several to hear just those; press again to unsolo. Right-click it to assign a MIDI button.
+- **SOLO** (beside MUTE) hears only that instrument out of the ones on the same MIDI controller: the others on that
+  controller go quiet and fade back on screen; instruments on other controllers, loops and inputs carry on. Soloing
+  another on the same controller moves the solo to it; press again to unsolo. Right-click it to assign a MIDI button.
   Solos are saved with the set; scenes leave them alone.
 - **Key** (in its menu) names and groups the loops you record from it (*Loops A minor*), and on an Akai Fire lays the
   pads out in that key. Keyboards and other controllers still play every note, unless you tick **Keep keyboards in
@@ -663,6 +664,12 @@ background a moment after the tempo settles, so playing it costs no more than an
   you hear. It still follows the tempo afterwards.
 - Stretching works best within about 20% of a loop's own tempo; much further, drums soften and pads smear.
 - Older recordings (before 0.9.23) keep their own tempo until you choose Follow the tempo.
+
+## Transposing loops and samples
+
+**Transpose** in a channel's menu moves a loop or one-shot up to an octave up or down, a semitone at a time, keeping its
+length (and its place in time, if it's playing). Like tempo stretching, the transposed copy is made in the background,
+and it works together with Follow the tempo. Overdubbing a transposed loop makes the transposed version its audio.
 
 ## Sync with other apps (Ableton Link)
 

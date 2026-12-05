@@ -441,6 +441,8 @@ private:
     // Following the tempo: 'base' as the slot plays it at the current BPM (stretched to its beats,
     // in the background the first time), then 'then' on the message thread.
     static bool followsTempo (const Slot& s)   { return s.beats > 0.0 && ! s.oneShot; }
+    static bool playsProcessed (const Slot& s)   { return followsTempo (s) || s.semitones != 0; }   // stretched or transposed
+    void setTranspose (Slot& slot, int semitones);
     void withPlayable (const Slot& slot, LoopClipPtr base, std::function<void (LoopClipPtr)> then);
     void withPlayableClip (const Slot& slot, std::function<void (LoopClipPtr)> then);   // withClip, then withPlayable
     void scheduleRetempo();      // a moment after the BPM settles, loops that follow it are stretched to it

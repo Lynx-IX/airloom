@@ -2821,6 +2821,48 @@ namespace FxSelfTest
                    "Solos are saved with the set, and pressing SOLO is playing, not an undo step");
         }
 
+        // ---- SOLO per MIDI controller, one at a time ----
+        {
+            LiveSet set;
+            LiveSet::Instrument a, b, c;
+            a.midiSourceId = b.midiSourceId = "fire";
+            c.midiSourceId = "keys";
+            set.instruments = { a, b, c };
+            set.setSolo (0, true);
+            const bool firstSolo = ! set.silencedBySolo (0) && set.silencedBySolo (1) && ! set.silencedBySolo (2);
+            set.setSolo (1, true);
+            const bool moved = ! set.instruments[0].soloed && set.instruments[1].soloed && set.silencedBySolo (0) && ! set.silencedBySolo (2);
+            set.setSolo (2, true);
+            const bool otherController = set.instruments[1].soloed && set.instruments[2].soloed;
+            check (firstSolo && moved && otherController,
+                   "SOLO silences only instruments on the same controller, and soloing another moves the solo to it");
+        }
+
+        // ---- Transposing a loop ----
+        {
+            const double sr = 44100.0;
+            LoopClip tone;
+            tone.sampleRate = sr;
+            tone.data.setSize (1, 44100);
+            for (int i = 0; i < 44100; ++i)
+                tone.data.setSample (0, i, 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 441.0 * i / sr));
+            auto crossings = [] (const juce::AudioBuffer<float>& b)
+            {
+                int n = 0;
+                for (int i = 4411; i < b.getNumSamples() - 4410; ++i)
+                    n += (b.getSample (0, i - 1) < 0.0f) != (b.getSample (0, i) < 0.0f);
+                return n;
+            };
+            const auto up = TimeStretch::stretchLoop (tone, 44100, 12);
+            const auto once = TimeStretch::stretchLoop (tone, 44100, -12, false);
+            const int base = crossings (tone.data), octaveUp = up != nullptr ? crossings (up->data) : 0;
+            const int octaveDown = once != nullptr ? crossings (once->data) : 0;
+            check (up != nullptr && up->data.getNumSamples() == 44100 && std::abs (octaveUp - 2 * base) < base / 10
+                       && once != nullptr && std::abs (octaveDown * 2 - base) < base / 10,
+                   "Transposing keeps a loop's length and moves its pitch an octave up or down (" + juce::String (base) + " / "
+                       + juce::String (octaveUp) + " / " + juce::String (octaveDown) + " crossings)");
+        }
+
         // ---- A MIDI fader moving a loop's volume, with screen refreshes in between ----
         {
             ChannelCard card;

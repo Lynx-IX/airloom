@@ -4207,6 +4207,19 @@ void MainComponent::showChannelMenu (int row, int slot)
     }
     m.addSubMenu ("Set BPM from this loop", tempo, ! tempoChoices.empty());
     m.addItem (61, "Follow the tempo (stretch to the BPM)", hasFile && ! s.oneShot, followsTempo (s));
+    juce::PopupMenu transpose;
+    for (int st = 12; st >= -12; --st)
+    {
+        if (st == 0)
+            transpose.addSeparator();
+        transpose.addItem (312 + st, st == 0 ? juce::String ("Original key") : (st > 0 ? "+" : "") + juce::String (st)
+                                         + (std::abs (st) == 1 ? " semitone" : " semitones") + (std::abs (st) == 12 ? " (an octave)" : ""),
+                           true, s.semitones == st);
+        if (st == 0)
+            transpose.addSeparator();
+    }
+    m.addSubMenu ("Transpose" + juce::String (s.semitones != 0 ? " (" + juce::String (s.semitones > 0 ? "+" : "") + juce::String (s.semitones) + ")" : ""),
+                  transpose, hasFile);
     m.addSeparator();
     m.addItem (40, "Overdub on this loop", hasFile && ! s.oneShot && s.playing);
     m.addItem (41, "Undo last overdub", s.undoClip != nullptr);
@@ -4281,6 +4294,14 @@ void MainComponent::showChannelMenu (int row, int slot)
 
             updateRowViews();
             saveSession();
+        }
+
+        if (choice >= 300 && choice <= 324)
+        {
+            if (sl.id == overdubSlotId)
+                stopOverdubbing();
+            setTranspose (sl, choice - 312);
+            return;
         }
 
         if (choice == 61)
@@ -4783,7 +4804,8 @@ void MainComponent::setupInstrumentStrip (int i, SourceStrip& s)
     s.strip.muteButton.onRightClick = [this, i] { showLearnMenu ("instMute." + juce::String (i), instrumentName (i) + " mute"); };
 
     s.strip.setSoloable (true);
-    s.strip.soloButton.setTooltip ("Solo: hear only the soloed instruments (loops and inputs carry on). Right-click to assign MIDI.");
+    s.strip.soloButton.setTooltip ("Solo: hear only this instrument out of the ones on its MIDI controller (other controllers, loops and inputs carry on). "
+                                   "Right-click to assign MIDI.");
     s.strip.soloButton.onClick = [this, i] { setInstrumentSolo (i, inputsView.instrumentStrips[i]->strip.soloButton.getToggleState()); };
     s.strip.soloButton.onRightClick = [this, i] { showLearnMenu ("instSolo." + juce::String (i), instrumentName (i) + " solo"); };
 
@@ -4853,16 +4875,14 @@ void MainComponent::setupInstrumentStrip (int i, SourceStrip& s)
 
 bool MainComponent::silencedBySolo (int instrument) const
 {
-    if (! juce::isPositiveAndBelow (instrument, (int) liveSet.instruments.size()) || liveSet.instruments[(size_t) instrument].soloed)
-        return false;
-    return std::any_of (liveSet.instruments.begin(), liveSet.instruments.end(), [] (const auto& inst) { return inst.soloed; });
+    return liveSet.silencedBySolo (instrument);
 }
 
 void MainComponent::setInstrumentSolo (int instrument, bool solo)
 {
     if (! juce::isPositiveAndBelow (instrument, (int) liveSet.instruments.size()))
         return;
-    liveSet.instruments[(size_t) instrument].soloed = solo;
+    liveSet.setSolo (instrument, solo);
     for (int i = 0; i < (int) liveSet.instruments.size(); ++i)   // the others go quiet, or come back
         applyInstrument (i);
     updateLiveGroupViews();   // a folded group's tiles show who's heard
@@ -5852,21 +5872,24 @@ void MainComponent::withPlayableClip (const Slot& slot, std::function<void (Loop
 
 void MainComponent::withPlayable (const Slot& slot, LoopClipPtr base, std::function<void (LoopClipPtr)> then)
 {
-    if (base == nullptr || ! followsTempo (slot))
+    if (base == nullptr || ! playsProcessed (slot))
     {
         then (base);
         return;
     }
 
-    const int target = TimeStretch::lengthFor (slot.beats, liveSet.bpm, base->sampleRate);
-    if (std::abs (target - base->data.getNumSamples()) <= 2)
+    const int target = followsTempo (slot) ? TimeStretch::lengthFor (slot.beats, liveSet.bpm, base->sampleRate) : base->data.getNumSamples();
+    const int semitones = slot.semitones;
+    const bool loop = ! slot.oneShot;
+    if (semitones == 0 && std::abs (target - base->data.getNumSamples()) <= 2)
     {
         then (base);   // already this long: nothing to stretch
         return;
     }
 
-    // Each stretch of each version of the audio, by its length.
-    const auto key = clipKey (slot) + "|stretch" + juce::String (target) + "|" + juce::String ((juce::pointer_sized_int) base.get());
+    // Each stretch of each version of the audio, by its length and pitch.
+    const auto key = clipKey (slot) + "|stretch" + juce::String (target) + "|" + juce::String (semitones) + (loop ? "" : "|once") + "|"
+                   + juce::String ((juce::pointer_sized_int) base.get());
     if (auto it = stretchCache.find (key); it != stretchCache.end())
     {
         then (it->second);
@@ -5879,9 +5902,9 @@ void MainComponent::withPlayable (const Slot& slot, LoopClipPtr base, std::funct
         return;
 
     juce::Component::SafePointer<MainComponent> safe (this);
-    loader.addJob ([safe, base, target, key]
+    loader.addJob ([safe, base, target, semitones, loop, key]
     {
-        LoopClipPtr stretched = TimeStretch::stretchLoop (*base, target);
+        LoopClipPtr stretched = TimeStretch::stretchLoop (*base, target, semitones, loop);
         if (stretched == nullptr)
             stretched = base;   // too short to stretch: it plays as it is
         juce::MessageManager::callAsync ([safe, key, stretched]
@@ -5946,6 +5969,28 @@ void MainComponent::retempoPlaying()
                 slot->playingClip = playable;
             });
         }
+}
+
+void MainComponent::setTranspose (Slot& slot, int semitones)
+{
+    slot.semitones = juce::jlimit (-24, 24, semitones);
+    const auto name = slot.label.isNotEmpty() ? slot.label : slot.file.getFileNameWithoutExtension();
+    infoMessage = name + (slot.semitones == 0 ? juce::String (" plays in its original key")
+                                              : " transposed " + juce::String (slot.semitones > 0 ? "+" : "") + juce::String (slot.semitones)
+                                                    + (std::abs (slot.semitones) == 1 ? " semitone" : " semitones"));
+    // A playing loop changes in place, in time; a one-shot is made ready for its next hit.
+    withClip (slot, [this, id = slot.id] (LoopClipPtr base)
+    {
+        auto [r, s] = liveSet.findSlot (id);
+        if (s == nullptr || base == nullptr)
+            return;
+        if (s->playing)
+            swapPlayingClip (*r, *s, base);
+        else
+            withPlayable (*s, base, [] (LoopClipPtr) {});
+    });
+    updateRowViews();
+    saveSession();
 }
 
 void MainComponent::setFollowsTempo (Row& row, Slot& slot, bool follow)
@@ -6141,7 +6186,7 @@ void MainComponent::dubPressed()
 
     // A loop playing stretched to the tempo: the stretched version becomes its audio, so what's
     // overdubbed is what's heard (it lasts the same beats, so it still follows the tempo).
-    if (followsTempo (*slot) && slot->playingClip != nullptr
+    if (playsProcessed (*slot) && slot->playingClip != nullptr
         && slot->playingClip != (slot->liveClip != nullptr ? LoopClipPtr (slot->liveClip) : LoopClipPtr()))
     {
         auto cached = clipCache.find (clipKey (*slot));
@@ -6156,6 +6201,7 @@ void MainComponent::dubPressed()
             auto conformed = std::make_shared<LoopClip> (*slot->playingClip);
             conformed->file = slot->file;
             slot->liveClip = conformed;
+            slot->semitones = 0;   // the audio itself is transposed now
             cached->second = conformed;
             swapPlayingClip (*row, *slot, conformed);
         }
@@ -6814,7 +6860,7 @@ void MainComponent::playPressed (int row, int slot)
     if (s.oneShot)
     {
         // Callbacks find the channel again by id, in case channels were moved meanwhile.
-        withClip (s, [this, id = s.id] (LoopClipPtr clip)
+        withPlayableClip (s, [this, id = s.id] (LoopClipPtr clip)
         {
             auto [rw, sl] = liveSet.findSlot (id);
             if (clip == nullptr || sl == nullptr)

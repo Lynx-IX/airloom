@@ -3,7 +3,7 @@
 
 #include "TimeStretch.h"
 
-std::shared_ptr<LoopClip> TimeStretch::stretchLoop (const LoopClip& source, int targetSamples)
+std::shared_ptr<LoopClip> TimeStretch::stretchLoop (const LoopClip& source, int targetSamples, int semitones, bool loop)
 {
     const int length = source.data.getNumSamples();
     const int channels = source.data.getNumChannels();
@@ -22,7 +22,8 @@ std::shared_ptr<LoopClip> TimeStretch::stretchLoop (const LoopClip& source, int 
         const float* src = source.data.getReadPointer (c);
         float* dst = in.getWritePointer (c);
         for (int i = 0; i < padded; ++i)
-            dst[i] = src[((i - pad) % length + length) % length];
+            dst[i] = loop ? src[((i - pad) % length + length) % length]
+                          : (i >= pad && i < pad + length ? src[i - pad] : 0.0f);
     }
 
     const int outPadded = (int) std::llround (padded * ratio);
@@ -31,6 +32,8 @@ std::shared_ptr<LoopClip> TimeStretch::stretchLoop (const LoopClip& source, int 
 
     signalsmith::stretch::SignalsmithStretch<float> stretch;
     stretch.presetDefault (channels, (float) source.sampleRate);
+    if (semitones != 0)
+        stretch.setTransposeSemitones ((float) semitones);
     if (! stretch.exact (in.getArrayOfReadPointers(), padded, out.getArrayOfWritePointers(), outPadded))
         return nullptr;
 
@@ -42,7 +45,7 @@ std::shared_ptr<LoopClip> TimeStretch::stretchLoop (const LoopClip& source, int 
     result->data.setSize (channels, targetSamples);
 
     const int from = juce::jlimit (0, juce::jmax (0, outPadded - targetSamples), (int) std::llround (pad * ratio));
-    const int blend = juce::jmin ((int) (0.01 * source.sampleRate), targetSamples / 4, outPadded - from - targetSamples);
+    const int blend = loop ? juce::jmin ((int) (0.01 * source.sampleRate), targetSamples / 4, outPadded - from - targetSamples) : 0;
     for (int c = 0; c < channels; ++c)
     {
         const float* o = out.getReadPointer (c);
