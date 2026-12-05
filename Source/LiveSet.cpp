@@ -355,6 +355,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
     xml->setAttribute ("bpm", bpm);
     xml->setAttribute ("beatsPerBar", beatsPerBar);
     xml->setAttribute ("keyChangeBeats", keyChangeBeats);
+    xml->setAttribute ("tempoGlideBars", tempoGlideBars);
     xml->setAttribute ("beatUnit", beatUnit);
     xml->setAttribute ("loopLength", (int) loopLength);
     xml->setAttribute ("layoutWidth", layoutWidth);
@@ -570,6 +571,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
     bpm = juce::jlimit (30.0, 240.0, xml.getDoubleAttribute ("bpm", 72.0));
     beatsPerBar = juce::jlimit (1, 16, xml.getIntAttribute ("beatsPerBar", 4));
     keyChangeBeats = juce::jlimit (0.0, 64.0, xml.getDoubleAttribute ("keyChangeBeats", 4.0));
+    tempoGlideBars = juce::jlimit (0, 64, xml.getIntAttribute ("tempoGlideBars", 0));
     beatUnit = xml.getIntAttribute ("beatUnit", 4) == 8 ? 8 : 4;
     loopLength = (LoopLength) juce::jlimit (0, 2, xml.getIntAttribute ("loopLength", 0));
     layoutWidth = juce::jmax (0, xml.getIntAttribute ("layoutWidth", 0));

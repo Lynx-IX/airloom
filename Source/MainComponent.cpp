@@ -323,8 +323,23 @@ MainComponent::MainComponent()
         return std::abs (v - std::round (v)) < 0.005 ? juce::String ((int) std::round (v)) : juce::String (v, 2);
     };
     bpmSlider.setColour (juce::Slider::trackColourId, Theme::panelEdge);
-    bpmSlider.setTooltip ("Click to type a tempo, or drag (slowly for small steps). Synced delays follow it.");
-    bpmSlider.onValueChange = [this] { setBpm (bpmSlider.getValue()); };
+    bpmSlider.setTooltip ("Click to type a tempo, or drag (slowly for small steps). Right-click: glide to typed tempos, MIDI learn.");
+    // Dragging moves it as you go; a typed tempo can glide there (see changeTempoTo).
+    bpmSlider.valueFromTextFunction = [this] (const juce::String& text)
+    {
+        // JUCE reads the text just before setting the value (only if it's a different one).
+        const double v = juce::jlimit (30.0, 240.0, text.retainCharacters ("0123456789.").getDoubleValue());
+        bpmTyped = std::abs (v - bpmSlider.getValue()) >= 0.005;
+        return v;
+    };
+    bpmSlider.onValueChange = [this]
+    {
+        if (bpmTyped)
+            changeTempoTo (bpmSlider.getValue());
+        else
+            setBpm (bpmSlider.getValue());
+    };
+    bpmSlider.onRightClick = [this] { showTempoMenu(); };
 
     // A click types a tempo; a drag moves from where it is (not to where it was clicked), in small
     // steps when slow, and settles on a whole BPM. Exact tempos from loops keep their decimals.
@@ -334,6 +349,8 @@ MainComponent::MainComponent()
     bpmSlider.onDragStart = [this] { bpmAtPress = bpmSlider.getValue(); };
     bpmSlider.onDragEnd = [this]
     {
+        if (std::exchange (bpmTyped, false))
+            return;   // typed, not dragged: it keeps its decimals (and may be gliding)
         // A click that wobbled a few pixels moves it by a fraction of a BPM: still a click, to type.
         if (std::abs (bpmSlider.getValue() - bpmAtPress) < 0.5)
         {
@@ -1398,6 +1415,10 @@ void MainComponent::showSetMenu()
 void MainComponent::setBpm (double bpm)
 {
     bpm = juce::jlimit (30.0, 240.0, bpm);
+    if (! glideStepping)
+        tempoGlide.active = false;
+    if (! tempoKnobTurning)
+        tempoKnobHeld = false;   // the tempo moved without the knob: it picks up again
     if (std::abs (bpm - liveSet.bpm) > 1.0e-6 && currentSampleRate > 0.0)
     {
         // The beat count carries on from where it is at the new tempo (Link sets its own).
@@ -1644,7 +1665,7 @@ void MainComponent::recallScene (int index)
 
     morphStartMs = juce::Time::getMillisecondCounterHiRes();
     morphMs = seconds * 1000.0;
-    infoMessage = sc.name + (seconds > 0.0 ? " - morphing over " + juce::String (seconds, seconds < 10.0 ? 1 : 0) + " s" : juce::String());
+    infoMessage = sc.name + (seconds > 0.0 ? " - morphing over " + (seconds < 10.0 ? juce::String (seconds, 1) : juce::String (juce::roundToInt (seconds))) + " s" : juce::String());
     updateMorph();
     updateMidiLeds();
     repaint();
@@ -2084,6 +2105,120 @@ void MainComponent::showTimeSignatureMenu()
             const auto ts = LiveSet::timeSignatures[(size_t) r - 1];
             setTimeSignature (ts.beats, ts.unit);
         }
+    });
+}
+
+void MainComponent::changeTempoTo (double bpm)
+{
+    bpm = juce::jlimit (30.0, 240.0, bpm);
+    const bool led = link.isEnabled() || clockInHash.load() != 0;
+    if (liveSet.tempoGlideBars <= 0 || led || std::abs (bpm - liveSet.bpm) < 0.01)
+    {
+        setBpm (bpm);
+        return;
+    }
+    // Over the bars at the average of the two tempos, so it takes about as long as it says.
+    const double beats = liveSet.tempoGlideBars * liveSet.beatsPerBar;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    tempoGlide = { true, liveSet.bpm, bpm, now, beats * 60.0 / ((liveSet.bpm + bpm) * 0.5), now };
+    tempoKnobHeld = false;
+    bpmSlider.setValue (liveSet.bpm, juce::dontSendNotification);
+    infoMessage = "Tempo gliding to " + bpmSlider.getTextFromValue (bpm) + " over " + juce::String (liveSet.tempoGlideBars)
+                + (liveSet.tempoGlideBars == 1 ? " bar" : " bars") + " - type or drag the BPM to stop it";
+}
+
+void MainComponent::stepTempoGlide()
+{
+    if (! tempoGlide.active)
+        return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double f = (now - tempoGlide.startMs) / juce::jmax (1.0, tempoGlide.seconds * 1000.0);
+    // A step each beat at most (and not faster than playing loops can be re-stretched): each step
+    // moves the beat grid, synced delays and clock on, and loops that follow the tempo are
+    // stretched to it straight away rather than once it settles.
+    if (f < 1.0 && now - tempoGlide.lastStepMs < juce::jmax (60000.0 / juce::jmax (20.0, liveSet.bpm), 750.0))
+        return;
+    tempoGlide.lastStepMs = now;
+    const bool last = f >= 1.0;
+    const double bpm = last ? tempoGlide.to : std::round (tempoGlide.from + (tempoGlide.to - tempoGlide.from) * f);   // whole BPMs on the way
+    {
+        const juce::ScopedValueSetter<bool> stepping (glideStepping, true);
+        setBpm (bpm);
+    }
+    ++retempoGeneration;   // now, not after the usual pause (that one's dropped)
+    retempoPlaying();
+    if (last)
+    {
+        tempoGlide.active = false;
+        infoMessage = "Tempo: " + bpmSlider.getTextFromValue (liveSet.bpm) + " BPM";
+    }
+}
+
+void MainComponent::applyTempoKnob (int controllerValue)
+{
+    // A knob covers 60 to 187 BPM, a whole BPM per step. Like the faders it picks up (soft
+    // takeover): it moves the tempo once it's turned to the tempo shown, so it never jumps.
+    const double bpm = 60.0 + juce::jlimit (0, 127, controllerValue);
+    if (! tempoKnobHeld)
+    {
+        if (std::abs (bpm - liveSet.bpm) > 1.0)
+        {
+            infoMessage = "Tempo knob is at " + juce::String ((int) bpm) + " - turn it to "
+                        + bpmSlider.getTextFromValue (liveSet.bpm) + " to pick up the tempo";
+            return;
+        }
+        tempoKnobHeld = true;
+    }
+    if (std::abs (bpm - liveSet.bpm) >= 0.01)
+    {
+        const juce::ScopedValueSetter<bool> turning (tempoKnobTurning, true);
+        setBpm (bpm);
+    }
+}
+
+void MainComponent::showTempoMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Tempo: " + bpmSlider.getTextFromValue (liveSet.bpm) + " BPM"
+                        + (tempoGlide.active ? " (gliding to " + bpmSlider.getTextFromValue (tempoGlide.to) + ")" : juce::String()));
+    juce::PopupMenu glide;
+    const int bars[] = { 0, 1, 2, 4, 8, 16 };
+    for (int k = 0; k < (int) std::size (bars); ++k)
+    {
+        const double seconds = bars[k] * liveSet.beatsPerBar * 60.0 / juce::jmax (20.0, liveSet.bpm);
+        glide.addItem (10 + k, (bars[k] == 0 ? juce::String ("At once")
+                                             : juce::String (bars[k]) + (bars[k] == 1 ? " bar" : " bars")
+                                                 + "  (" + (seconds < 10.0 ? juce::String (seconds, 1) : juce::String (juce::roundToInt (seconds))) + " s now)"),
+                       true, liveSet.tempoGlideBars == bars[k]);
+    }
+    m.addSubMenu ("Typed tempos glide over" + juce::String (liveSet.tempoGlideBars > 0 ? ": " + juce::String (liveSet.tempoGlideBars)
+                                                                                         + (liveSet.tempoGlideBars == 1 ? " bar" : " bars")
+                                                                                     : juce::String (": at once")), glide);
+    m.addItem (20, "Stop the glide here", tempoGlide.active);
+    m.addSeparator();
+    const auto binding = midiMap.get ("bpm");
+    m.addSectionHeader ("MIDI: " + binding.describe());
+    m.addItem (1, "Learn MIDI control (a knob: 60 to 187 BPM)");
+    m.addItem (2, "Clear MIDI", binding.isValid());
+
+    m.showMenuAsync (juce::PopupMenu::Options(), [this, bars] (int r)
+    {
+        if (r >= 10 && r < 10 + (int) std::size (bars))
+        {
+            liveSet.tempoGlideBars = bars[r - 10];
+            infoMessage = liveSet.tempoGlideBars == 0 ? juce::String ("Typed tempos now change at once")
+                        : "Typed tempos now glide there over " + juce::String (liveSet.tempoGlideBars)
+                              + (liveSet.tempoGlideBars == 1 ? " bar" : " bars");
+            saveSession();
+        }
+        if (r == 20)
+        {
+            tempoGlide.active = false;
+            infoMessage = "Tempo stays at " + bpmSlider.getTextFromValue (liveSet.bpm) + " BPM";
+        }
+        if (r == 1) { learnTarget = "bpm"; learnLabel = "Tempo"; infoMessage = "Turn a knob on your controller to use it for the tempo"; }
+        if (r == 2) { midiMap.clear ("bpm"); saveMidiMap(); }
+        repaint();
     });
 }
 
@@ -4292,7 +4427,7 @@ void MainComponent::showChannelMenu (int row, int slot)
                          : beats < bpb   ? juce::String ((int) beats) + (beats == 1.0 ? " beat" : " beats")
                                          : juce::String ((int) bars) + (bars == 1.0 ? " bar" : " bars");
         const double seconds = beats * 60.0 / juce::jmax (20.0, liveSet.bpm);
-        changeOver.addItem (390 + k, label + (beats > 0.0 ? "  (" + juce::String (seconds, seconds < 10.0 ? 1 : 0) + " s now)" : juce::String()),
+        changeOver.addItem (390 + k, label + (beats > 0.0 ? "  (" + (seconds < 10.0 ? juce::String (seconds, 1) : juce::String (juce::roundToInt (seconds))) + " s now)" : juce::String()),
                             true, std::abs (liveSet.keyChangeBeats - beats) < 0.01);
     }
     transpose.addSubMenu ("Key changes blend over", changeOver);
@@ -8019,7 +8154,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
 
     if (learnTarget.isNotEmpty())
     {
-        const bool isFader = learnTarget.containsIgnoreCase ("fader") || learnTarget.endsWith (".vol") || learnTarget.startsWith ("fx.");
+        const bool isFader = learnTarget.containsIgnoreCase ("fader") || learnTarget.endsWith (".vol") || learnTarget.startsWith ("fx.")
+                          || learnTarget == "bpm";
 
         // A button learns a pad or key, or a button that sends a controller (full on); a fader or
         // knob passing halfway would otherwise be taken for a button press.
@@ -8030,6 +8166,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
             const MidiBinding binding { device, m.isNoteOn(), m.isNoteOn() ? m.getNoteNumber() : m.getControllerNumber(), m.getChannel() };
             midiMap.bind (learnTarget, binding);
             takeover.erase (learnTarget);
+            if (learnTarget == "bpm")
+                tempoKnobHeld = false;
             infoMessage = learnLabel + " is on " + binding.describe()
                         + (isFader ? " - it picks up when the control reaches the on-screen position" : juce::String());
             learnTarget.clear();
@@ -8173,6 +8311,13 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
                 applyInput (i);
                 saveSession();
             }
+            continue;
+        }
+
+        if (target == "bpm")
+        {
+            if (m.isController())
+                applyTempoKnob (m.getControllerValue());
             continue;
         }
 
@@ -8568,6 +8713,7 @@ void MainComponent::updateRenderer()
 void MainComponent::timerCallback()
 {
     updateRenderer();
+    stepTempoGlide();
     updateMidiLeds();   // sends only lights that changed (channels starting, groups muting)
     updateFireButtons();
     freezeHold.releaseSeconds = (float) fadeTimeSlider.getValue();

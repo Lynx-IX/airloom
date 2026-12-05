@@ -477,6 +477,21 @@ private:
     void timerCallback() override;
     void setZoom (float scale);
     void setBpm (double bpm);
+    // A tempo typed or picked: reached gradually over the set's glide (BPM > Tempo changes glide over),
+    // or at once. Following Link or MIDI clock, it's at once (they lead the tempo).
+    void changeTempoTo (double bpm);
+    void stepTempoGlide();          // each tick: moves a glide on, a step at a time (each beat, at most)
+    void showTempoMenu();
+    void applyTempoKnob (int controllerValue);
+    struct TempoGlide
+    {
+        bool active = false;
+        double from = 0.0, to = 0.0, startMs = 0.0, seconds = 0.0, lastStepMs = 0.0;
+    } tempoGlide;
+    bool glideStepping = false;     // setBpm called by the glide itself (anything else stops it)
+    bool tempoKnobHeld = false;     // a learned knob has reached the tempo and moves it (soft takeover)
+    bool tempoKnobTurning = false;  // setBpm called by that knob
+    bool bpmTyped = false;          // the BPM box's value is being set from what was typed
     void setTimeSignature (int beats, int unit);   // and save
     void applyTimeSignature();                     // puts the set's into effect
     void showTimeSignatureMenu();
@@ -618,7 +633,7 @@ private:
     juce::TextButton setButton { "Set" }, settingsButton { "Settings" };
     juce::Slider fadeTimeSlider;
     juce::Label fadeTimeLabel { {}, "Fade time" };
-    juce::Slider bpmSlider;
+    RightClickable<juce::Slider> bpmSlider;
     double bpmAtPress = 0.0;              // a click that doesn't move it opens typing
     juce::Label bpmLabel { {}, "BPM" };
     RightClickable<juce::TextButton> tapButton { "TAP" };

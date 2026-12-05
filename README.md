@@ -200,7 +200,13 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   ("2 bars = 88.42 BPM", "4 bars = 176.84 BPM"...) - pick the one that sounds right. If the loop is playing, beat 1
   lines up with its start. BPM is kept to hundredths, so recorded loops snapped to bars stay locked to it.
 - **BPM and TAP** sit in the bottom bar. Click the BPM to type a tempo (then Enter), drag it (slowly for small steps; it settles on a whole
-  number), or tap it in (TAP is MIDI-learnable). Synced delays
+  number), or tap it in (TAP is MIDI-learnable). Right-click the BPM for:
+  - **Typed tempos glide over** *At once* (the default) or 1 to 16 bars: a tempo you type is reached gradually, a whole BPM
+    at a time, about once a beat - loops that follow the tempo, the beat lights, synced delays and MIDI clock move with it.
+    Dragging, TAP or typing again stops a glide; so does *Stop the glide here*. With Link or MIDI clock leading the
+    tempo, changes are at once.
+  - **Learn MIDI control**: turn a knob and it sets the tempo, 60 to 187 BPM, a whole BPM per step. Like the faders it
+    picks up: it takes over once it's turned to the tempo shown, so the tempo never jumps. Synced delays
   follow it live. Sample loops don't need it - they repeat at their own length - but Stage 5's loop recording will be
   able to snap to bars.
 - Right-click an input fader or mute to learn a MIDI control for it.
