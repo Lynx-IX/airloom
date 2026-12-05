@@ -246,6 +246,7 @@ struct LiveSet
 
     // Beats in a bar, and the note that's one beat (BPM counts these: in 6/8 it counts eighths).
     int beatsPerBar = 4, beatUnit = 4;
+    double keyChangeBeats = 4.0;   // a playing loop blends into a new key over this many beats (0 = at once)
     struct TimeSignature { int beats, unit; };
     static constexpr TimeSignature timeSignatures[] = { { 2, 4 }, { 3, 4 }, { 4, 4 }, { 5, 4 }, { 6, 8 }, { 7, 8 } };
     LoopLength loopLength = LoopLength::free;

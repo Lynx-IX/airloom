@@ -692,7 +692,8 @@ and it works together with Follow the tempo. Overdubbing a transposed loop makes
   *By semitones*.
 - **Match the instruments:** when an instrument has a key, *Match the instruments* moves the loop into it (to the
   relative major or minor when the modes differ, so a C major loop with A minor stays as it is).
-- **Smooth changes:** a playing loop blends from its old key into the new one over a bar (half a second to four).
+- **Smooth changes:** a playing loop blends from its old key into the new one, over a bar unless you choose otherwise in
+  *Transpose > Key changes blend over* (at once, 1 or 2 beats, 1, 2, 4 or 8 bars; for the whole set, saved with it).
 
 ## Sync with other apps (Ableton Link)
 

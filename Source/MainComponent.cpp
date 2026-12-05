@@ -4276,6 +4276,22 @@ void MainComponent::showChannelMenu (int row, int slot)
     itsKey.addItem (349, s.keyRoot >= 0 ? "Read it from the name again" : "Read from its name", s.keyRoot >= 0);
     transpose.addSeparator();
     transpose.addSubMenu ("Its key" + juce::String (key.valid() ? ": " + MusicKey::name (key) : juce::String (" (not set)")), itsKey);
+    // How long a playing loop takes to move into its new key (for every channel in the set).
+    juce::PopupMenu changeOver;
+    const int bpb = liveSet.beatsPerBar;
+    const double lengths[] = { 0.0, 1.0, 2.0, (double) bpb, 2.0 * bpb, 4.0 * bpb, 8.0 * bpb };
+    for (int k = 0; k < (int) std::size (lengths); ++k)
+    {
+        const double beats = lengths[k];
+        const double bars = beats / bpb;
+        const auto label = beats == 0.0 ? juce::String ("At once")
+                         : beats < bpb   ? juce::String ((int) beats) + (beats == 1.0 ? " beat" : " beats")
+                                         : juce::String ((int) bars) + (bars == 1.0 ? " bar" : " bars");
+        const double seconds = beats * 60.0 / juce::jmax (20.0, liveSet.bpm);
+        changeOver.addItem (390 + k, label + (beats > 0.0 ? "  (" + juce::String (seconds, seconds < 10.0 ? 1 : 0) + " s now)" : juce::String()),
+                            true, std::abs (liveSet.keyChangeBeats - beats) < 0.01);
+    }
+    transpose.addSubMenu ("Key changes blend over", changeOver);
     const auto nowKey = MusicKey::transposed (key, s.semitones);
     m.addSubMenu ("Transpose" + juce::String (s.semitones == 0 ? juce::String()
                                               : " (" + (key.valid() ? MusicKey::name (nowKey) + ", " : juce::String()) + signedSteps (s.semitones) + ")"),
@@ -4356,6 +4372,17 @@ void MainComponent::showChannelMenu (int row, int slot)
             saveSession();
         }
 
+        if (choice >= 390 && choice < 397)   // how long key changes take
+        {
+            const int bpb = liveSet.beatsPerBar;
+            const double lengths[] = { 0.0, 1.0, 2.0, (double) bpb, 2.0 * bpb, 4.0 * bpb, 8.0 * bpb };
+            liveSet.keyChangeBeats = lengths[choice - 390];
+            infoMessage = liveSet.keyChangeBeats == 0.0 ? juce::String ("Key changes now happen at once")
+                        : "Key changes now blend over " + juce::String ((int) liveSet.keyChangeBeats) + (liveSet.keyChangeBeats == 1.0 ? " beat" : " beats")
+                              + " (" + juce::String (liveSet.keyChangeBeats * 60.0 / juce::jmax (20.0, liveSet.bpm), 1) + " s at this tempo)";
+            saveSession();
+            return;
+        }
         if (choice >= 330 && choice < 342)   // a key by name: the nearest way there
         {
             if (const auto k = keyOf (rw, sl); k.valid())
@@ -6146,8 +6173,8 @@ void MainComponent::setTranspose (Slot& slot, int semitones)
         auto [r, s] = liveSet.findSlot (id);
         if (s == nullptr || base == nullptr)
             return;
-        if (s->playing)   // the new key blends in over a bar (half a second to four)
-            swapPlayingClip (*r, *s, base, juce::jlimit (0.5, 4.0, liveSet.beatsPerBar * 60.0 / juce::jmax (20.0, liveSet.bpm)));
+        if (s->playing)   // the new key blends in over Transpose > Key changes blend over (a bar by default)
+            swapPlayingClip (*r, *s, base, juce::jlimit (0.02, 60.0, liveSet.keyChangeBeats * 60.0 / juce::jmax (20.0, liveSet.bpm)));
         else
             withPlayable (*s, base, [] (LoopClipPtr) {});
     });
