@@ -4344,7 +4344,8 @@ void MainComponent::addChannel (int row)
 }
 
 juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<double>& tempoChoices,
-                                           juce::PopupMenu* tempoOut, juce::PopupMenu* transposeOut)
+                                           juce::PopupMenu* tempoOut, juce::PopupMenu* transposeOut,
+                                           juce::PopupMenu* chopOut, juce::PopupMenu* remixOut)
 {
     tempoChoices.clear();
     const auto& r = liveSet.rows[(size_t) row];
@@ -4493,6 +4494,8 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
     for (int k = 0; k < 4; ++k)
         chop.addItem (502 + k, juce::String (4 << k) + " parts");
     m.addSubMenu ("Chop to pads", chop, hasFile && (int) liveSet.rows.size() < LiveSet::maxRows);
+    if (chopOut != nullptr)
+        *chopOut = chop;
     juce::PopupMenu remix;
     if (s.remixPreset >= 0)
     {
@@ -4511,6 +4514,8 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
     presets ("Feel", { Remix::skipSwing, Remix::ghostNotes, Remix::pitched, Remix::reverseSprinkle, Remix::mirror });
     presets ("Vocals, melodies, pads", { Remix::glitch, Remix::stutterVocal, Remix::reverseSwells });
     m.addSubMenu ("Auto-chop (a new loop)", remix, hasFile && ! s.oneShot);
+    if (remixOut != nullptr)
+        *remixOut = remix;
     m.addItem (40, "Overdub on this loop", hasFile && ! s.oneShot && s.playing);
     m.addItem (41, "Undo last overdub", s.undoClip != nullptr);
     m.addSeparator();
@@ -4629,9 +4634,11 @@ void MainComponent::showChannelPanel (int row, int slot)
         if (! slotIndices (id, rw, sl))
             return;
         std::vector<double> tempoChoices;
-        juce::PopupMenu tempo, transpose;
-        auto all = channelMenu (rw, sl, tempoChoices, &tempo, &transpose);
-        auto menu = which == ChannelPanel::More::tempo ? tempo : which == ChannelPanel::More::transpose ? transpose : all;
+        juce::PopupMenu tempo, transpose, chop, remix;
+        auto all = channelMenu (rw, sl, tempoChoices, &tempo, &transpose, &chop, &remix);
+        using M = ChannelPanel::More;
+        auto menu = which == M::tempo ? tempo : which == M::transpose ? transpose
+                  : which == M::chop ? chop : which == M::autoChop ? remix : all;
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&from), [this, id, tempoChoices] (int choice)
         {
             int r2 = 0, s2 = 0;

@@ -311,7 +311,8 @@ private:
     void showChannelMenu (int row, int slot);
     // The channel's right-click: its card (ChannelPanel), whose buttons use the menu's numbers.
     juce::PopupMenu channelMenu (int row, int slot, std::vector<double>& tempoChoices,
-                                 juce::PopupMenu* tempoOut = nullptr, juce::PopupMenu* transposeOut = nullptr);
+                                 juce::PopupMenu* tempoOut = nullptr, juce::PopupMenu* transposeOut = nullptr,
+                                 juce::PopupMenu* chopOut = nullptr, juce::PopupMenu* remixOut = nullptr);
     void channelChoice (int row, int slot, int choice, const std::vector<double>& tempoChoices);
     void showChannelPanel (int row, int slot);
     ChannelPanel::State channelPanelState (int row, int slot);

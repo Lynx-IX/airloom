@@ -30,7 +30,7 @@ public:
         }
     };
 
-    enum class More { tempo, transpose, everything };
+    enum class More { tempo, transpose, chop, autoChop, everything };
 
     std::function<void (int choice)> onChoice;                    // the channel menu's numbers
     std::function<void (More, juce::Component& from)> onMore;     // a menu for the rarer settings
@@ -226,30 +226,16 @@ private:
         if (s.hasFile)
         {
             Tile t { "Make something new" };
-            t.wide = true;
-            Line chop { "Chop to pads (a new group of one-shots)" };
-            chop.items = { button ("Hits, up to 16", 500, s.canChop), button ("Hits, up to 32", 501, s.canChop) };
-            for (int k = 0; k < 4; ++k)
-                chop.items.push_back (button (juce::String (4 << k) + " parts", 502 + k, s.canChop));
-            t.lines.push_back (chop);
+            Line chops;
+            chops.items = { moreButton ("Chop to pads...", More::chop, s.canChop) };
+            if (loop)
+                chops.items.push_back (moreButton ("Auto-chop...", More::autoChop));
+            if (loop && s.again)
+                chops.items.push_back (button (s.againText, 650));
+            t.lines.push_back (chops);
 
             if (loop)
             {
-                if (s.again)
-                    t.lines.push_back ({ "Auto-chop (a new loop beside this one)", { button (s.againText, 650) } });
-                auto presets = [&] (const juce::String& name, std::initializer_list<int> list)
-                {
-                    Line l { (t.lines.size() == 1 ? "Auto-chop (a new loop beside this one): " : "") + name };
-                    for (int p : list)
-                        l.items.push_back (button (Remix::name (p), 600 + p));
-                    t.lines.push_back (l);
-                };
-                presets ("Favourites", { Remix::shuffleBar, Remix::surprise, Remix::halfTime, Remix::stutterFill, Remix::reverseTail, Remix::boomBap });
-                presets ("Grooves", { Remix::doubleTime, Remix::fourFloor, Remix::jungle, Remix::trapHats });
-                presets ("Fills (at the end of the loop)", { Remix::snareRoll, Remix::dropOut, Remix::tapeStop });
-                presets ("Feel", { Remix::skipSwing, Remix::ghostNotes, Remix::pitched, Remix::reverseSprinkle, Remix::mirror });
-                presets ("Vocals, melodies, pads", { Remix::glitch, Remix::stutterVocal, Remix::reverseSwells });
-
                 Line dub { "Overdub" };
                 dub.items = { button (s.playing ? "Overdub on this loop" : "Overdub (play it first)", 40, s.playing) };
                 if (s.canUndoDub)
