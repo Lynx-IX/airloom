@@ -2308,7 +2308,10 @@ void MainComponent::openFromCommandLine (const juce::String& commandLine)
             juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<MainComponent> (this)]
             {
                 if (auto* self = safe.getComponent())
+                {
                     self->chopToPads (0, 0, true, 16);
+                    self->autoChop (0, 0, Remix::boomBap);
+                }
             });
     }
 }
@@ -4461,6 +4464,24 @@ void MainComponent::showChannelMenu (int row, int slot)
     for (int k = 0; k < 4; ++k)
         chop.addItem (502 + k, juce::String (4 << k) + " parts");
     m.addSubMenu ("Chop to pads", chop, hasFile && (int) liveSet.rows.size() < LiveSet::maxRows);
+    juce::PopupMenu remix;
+    if (s.remixPreset >= 0)
+    {
+        remix.addItem (650, juce::String ("Again: another take of ") + Remix::name (s.remixPreset), s.remixOf.isNotEmpty());
+        remix.addSeparator();
+    }
+    auto presets = [&remix] (const char* header, std::initializer_list<int> list)
+    {
+        remix.addSectionHeader (header);
+        for (int p : list)
+            remix.addItem (600 + p, Remix::name (p));
+    };
+    presets ("Favourites", { Remix::shuffleBar, Remix::surprise, Remix::halfTime, Remix::stutterFill, Remix::reverseTail, Remix::boomBap });
+    presets ("Grooves", { Remix::doubleTime, Remix::fourFloor, Remix::jungle, Remix::trapHats });
+    presets ("Fills (at the end of the loop)", { Remix::snareRoll, Remix::dropOut, Remix::tapeStop });
+    presets ("Feel", { Remix::skipSwing, Remix::ghostNotes, Remix::pitched, Remix::reverseSprinkle, Remix::mirror });
+    presets ("Vocals, melodies, pads", { Remix::glitch, Remix::stutterVocal, Remix::reverseSwells });
+    m.addSubMenu ("Auto-chop (a new loop)", remix, hasFile && ! s.oneShot);
     m.addItem (40, "Overdub on this loop", hasFile && ! s.oneShot && s.playing);
     m.addItem (41, "Undo last overdub", s.undoClip != nullptr);
     m.addSeparator();
@@ -4586,6 +4607,24 @@ void MainComponent::showChannelMenu (int row, int slot)
             if (sl.id == overdubSlotId)
                 stopOverdubbing();
             setTranspose (sl, choice - 312);
+            return;
+        }
+
+        if (choice >= 600 && choice < 600 + Remix::numPresets)
+        {
+            autoChop (row, slot, choice - 600);
+            return;
+        }
+        if (choice == 650)
+        {
+            int sr = -1, ss = -1;
+            if (findSlotByUid (sl.remixOf, sr, ss))
+                autoChop (sr, ss, sl.remixPreset, sl.id);
+            else
+            {
+                errorMessage = "The loop this was made from isn't in the set any more - Again needs it";
+                repaint();
+            }
             return;
         }
 
@@ -6402,6 +6441,120 @@ void MainComponent::addChops (int sourceId, const std::vector<Chopper::Chop>& ch
 
     infoMessage = juce::String ((int) chops.size()) + " chops of " + name
                 + " - click them, or right-click the group > Assign to pads and press the first pad";
+    repaint();
+}
+
+void MainComponent::autoChop (int row, int slot, int preset, int replaceId)
+{
+    const auto& s = liveSet.rows[(size_t) row].slots[(size_t) slot];
+    const auto name = s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension();
+    infoMessage = juce::String ("Auto-chop: ") + Remix::name (preset) + " of " + name + "...";
+    repaint();
+
+    const auto folder = recordingsFolder().getChildFile ("Auto-chops");
+    juce::Component::SafePointer<MainComponent> safe (this);
+    loader.addJob ([safe, formats = &formatManager, file = s.file, reversed = s.reverse, shape = s.shape, beats = s.beats,
+                    bpm = liveSet.bpm, bpb = liveSet.beatsPerBar, id = s.id, preset, replaceId, name, folder,
+                    seed = juce::Random::getSystemRandom().nextInt64()]
+    {
+        juce::String error;
+        auto clip = loadLoopClip (file, *formats, error);
+        if (clip != nullptr && reversed)
+            clip = makeReversed (*clip);
+        juce::File written;
+        double loopBeats = beats;
+        if (clip != nullptr)
+        {
+            const double sr = clip->sampleRate;
+            const int length = clip->data.getNumSamples();
+            const int from = juce::jlimit (0, length, (int) std::llround (shape.start * sr));
+            const int to = shape.end > 0.0 ? juce::jlimit (from, length, (int) std::llround (shape.end * sr)) : length;
+            if (loopBeats <= 0.0)
+            {
+                // How many beats it is: whole bars at about the set's tempo.
+                const double seconds = (to - from) / sr;
+                const auto fit = TempoGuess::nearest (seconds, bpm, bpb);
+                loopBeats = fit.bars > 0 ? fit.bars * bpb : juce::jmax (1.0, std::round (seconds * bpm / 60.0));
+            }
+            Remix::Source src;
+            src.audio = &clip->data;
+            src.sampleRate = sr;
+            src.from = from;
+            src.to = to;
+            src.beats = loopBeats;
+            src.beatsPerBar = bpb;
+            src.hits = Chopper::byHits (clip->data, sr, from, to, 256, 0.06);
+            juce::Random rnd (seed);
+            LoopClip out;
+            out.data = Remix::render (src, Remix::recipe (preset, src, rnd));
+            out.sampleRate = sr;
+            written = folder.getNonexistentChildFile (juce::File::createLegalFileName (name + " - " + Remix::name (preset)), ".wav");
+            if (! writeWav (out, written))
+            {
+                error = "Couldn't save the new loop in " + folder.getFullPathName();
+                written = juce::File();
+            }
+        }
+        juce::MessageManager::callAsync ([safe, id, replaceId, preset, written, loopBeats, error]
+        {
+            auto* self = safe.getComponent();
+            if (self == nullptr)
+                return;
+            if (written == juce::File())
+            {
+                self->infoMessage.clear();
+                self->errorMessage = error.isNotEmpty() ? error : juce::String ("Auto-chop didn't work on this one");
+                self->repaint();
+                return;
+            }
+            self->addRemix (id, replaceId, preset, written, loopBeats);
+        });
+    });
+}
+
+void MainComponent::addRemix (int sourceId, int replaceId, int preset, const juce::File& file, double beats)
+{
+    if (replaceId >= 0)
+    {
+        // Again: the same channel, a new take (in time, if it's playing).
+        auto [row, slot] = liveSet.findSlot (replaceId);
+        if (slot == nullptr)
+            return;
+        slot->file = file;
+        liveSet.addToPool ({ file });
+        withClip (*slot, [this, id = slot->id] (LoopClipPtr base)
+        {
+            if (auto [r, s] = liveSet.findSlot (id); s != nullptr && base != nullptr)
+                swapPlayingClip (*r, *s, base);
+        });
+        infoMessage = juce::String ("Auto-chop: a new take of ") + Remix::name (preset);
+        updateRowViews();
+        pool.refreshUsage();
+        saveSession();
+        repaint();
+        return;
+    }
+
+    auto [row, source] = liveSet.findSlot (sourceId);
+    if (source == nullptr)
+        return;
+    LiveSet::Slot s;
+    s.file = file;
+    s.label = Remix::name (preset);
+    s.volumeDb = source->volumeDb;
+    s.semitones = source->semitones;
+    s.keyRoot = source->keyRoot;
+    s.keyMinor = source->keyMinor;
+    s.beats = source->beats > 0.0 ? beats : 0.0;   // follows the tempo if the original does
+    s.remixOf = source->uid;
+    s.remixPreset = preset;
+    const auto at = std::find_if (row->slots.begin(), row->slots.end(), [sourceId] (const LiveSet::Slot& x) { return x.id == sourceId; });
+    row->slots.insert (at == row->slots.end() ? at : at + 1, std::move (s));
+    liveSet.addToPool ({ file });
+    rebuildRows();
+    pool.refreshUsage();
+    saveSession();
+    infoMessage = juce::String ("Auto-chop: ") + Remix::name (preset) + " is next to the original - play it, or its menu > Auto-chop > Again for another take";
     repaint();
 }
 

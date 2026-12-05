@@ -4,6 +4,8 @@
 #include "MainComponent.h"
 #include "FreeInstruments.h"
 #include "Chopper.h"
+#include "TempoGuess.h"
+#include "Remix.h"
 #include "Theme.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
@@ -23,6 +25,7 @@ public:
                                                                       || getCommandLineParameters().contains ("--link-test")
                                                                       || getCommandLineParameters().contains ("--free-instruments-test")
                                                                       || getCommandLineParameters().contains ("--chop-test")
+                                                                      || getCommandLineParameters().contains ("--remix-test")
                                                                       || getCommandLineParameters().contains ("--settings-folder"); }
 
     void initialise (const juce::String& commandLineIn) override
@@ -111,6 +114,52 @@ public:
             else
                 result << "FAILED " << error;
             report.replaceWithText (result);
+            quit();
+            return;
+        }
+
+        // Development: every Auto-chop preset of a sample, as WAVs in a folder, with a report
+        // ("--remix-test <sample>|<folder>"), and quits.
+        if (commandLine.contains ("--remix-test"))
+        {
+            const auto args = commandLine.fromFirstOccurrenceOf ("--remix-test", false, false).trim().unquoted();
+            const juce::File sample (args.upToFirstOccurrenceOf ("|", false, false)), folder (args.fromFirstOccurrenceOf ("|", false, false));
+            folder.createDirectory();
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::String error, result;
+            if (auto clip = loadLoopClip (sample, formats, error))
+            {
+                const double sr = clip->sampleRate, seconds = clip->data.getNumSamples() / sr;
+                const auto fit = TempoGuess::nearest (seconds, TempoGuess::fromName (sample.getFileNameWithoutExtension()) > 0.0
+                                                                   ? TempoGuess::fromName (sample.getFileNameWithoutExtension()) : 120.0, 4);
+                Remix::Source src;
+                src.audio = &clip->data;
+                src.sampleRate = sr;
+                src.to = clip->data.getNumSamples();
+                src.beats = fit.bars * 4.0;
+                src.hits = Chopper::byHits (clip->data, sr, 0, src.to, 256, 0.06);
+                result << sample.getFileName() << ": " << fit.bars << " bars at " << fit.bpm << " BPM, " << (int) src.hits.size() << " hits" << juce::newLine;
+                for (int p = 0; p < Remix::numPresets; ++p)
+                {
+                    juce::Random rnd (p + 1);
+                    LoopClip out;
+                    out.sampleRate = sr;
+                    out.data = Remix::render (src, Remix::recipe (p, src, rnd));
+                    juce::WavAudioFormat wav;
+                    const auto file = folder.getChildFile (juce::String (p + 1).paddedLeft ('0', 2) + " " + Remix::name (p) + ".wav");
+                    file.deleteFile();
+                    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+                    if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (sr)
+                                                                       .withNumChannels (out.data.getNumChannels()).withBitsPerSample (24)))
+                        writer->writeFromAudioSampleBuffer (out.data, 0, out.data.getNumSamples());
+                    result << Remix::name (p) << ": peak " << juce::String (out.data.getMagnitude (0, out.data.getNumSamples()), 2)
+                           << ", level " << juce::String (juce::Decibels::gainToDecibels (out.data.getRMSLevel (0, 0, out.data.getNumSamples())), 1) << " dB" << juce::newLine;
+                }
+            }
+            else
+                result << "FAILED " << error;
+            folder.getChildFile ("report.txt").replaceWithText (result);
             quit();
             return;
         }

@@ -31,6 +31,7 @@
 #include "VisualsFeed.h"
 #include "FreeInstruments.h"
 #include "Chopper.h"
+#include "Remix.h"
 #include "MusicKey.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
@@ -2889,6 +2890,83 @@ namespace FxSelfTest
             juce::AudioBuffer<float> quiet (1, (int) sr);
             quiet.clear();
             check (Chopper::byHits (quiet, sr, 0, quiet.getNumSamples(), 16).size() <= 1, "Silence has no hits to chop at");
+        }
+
+        // ---- Auto-chop: every preset makes a loop of the same length, in time, never clipping ----
+        {
+            const double sr = 44100.0;
+            const int step = (int) (0.25 * sr);   // eighth notes at 120 BPM, two bars
+            juce::AudioBuffer<float> loop (2, step * 16);
+            loop.clear();
+            juce::Random noise (11);
+            float hp = 0.0f;
+            for (int n = 0; n < 16; ++n)
+            {
+                const int kind = (n % 4 == 0) ? 0 : (n % 4 == 2 ? 1 : 2);   // kick, hat, snare, hat
+                for (int i = 0; i < step; ++i)
+                {
+                    const double t = i / sr;
+                    float x;
+                    if (kind == 0)       x = (float) (0.9 * std::sin (2.0 * juce::MathConstants<double>::pi * (55.0 + 60.0 * std::exp (-t * 40.0)) * t) * std::exp (-t * 9.0));
+                    else if (kind == 1)  x = (float) ((0.6 * (noise.nextFloat() * 2.0f - 1.0f) + 0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 190.0 * t)) * std::exp (-t * 18.0));
+                    else { const float w = noise.nextFloat() * 2.0f - 1.0f; hp = 0.6f * hp + 0.4f * w; x = (float) (0.4 * (w - hp) * std::exp (-t * 60.0)); }
+                    for (int c = 0; c < 2; ++c)
+                        loop.setSample (c, n * step + i, x);
+                }
+            }
+            Remix::Source src;
+            src.audio = &loop;
+            src.sampleRate = sr;
+            src.from = 0;
+            src.to = loop.getNumSamples();
+            src.beats = 8.0;
+            src.beatsPerBar = 4;
+            src.hits = Chopper::byHits (loop, sr, 0, loop.getNumSamples(), 256, 0.06);
+
+            juce::String bad;
+            int differentTakes = 0, randomOnes = 0;
+            for (int p = 0; p < Remix::numPresets; ++p)
+            {
+                juce::Random a (1), b (1), c (2);
+                const auto out = Remix::render (src, Remix::recipe (p, src, a));
+                const auto same = Remix::render (src, Remix::recipe (p, src, b));
+                const auto other = Remix::render (src, Remix::recipe (p, src, c));
+                bool finite = true;
+                for (int ch = 0; ch < out.getNumChannels(); ++ch)
+                    for (int i = 0; i < out.getNumSamples(); ++i)
+                        finite = finite && std::isfinite (out.getSample (ch, i));
+                const float peak = out.getMagnitude (0, out.getNumSamples());
+                const float rms = out.getRMSLevel (0, 0, out.getNumSamples());
+                bool repeatable = true, differs = false;
+                for (int i = 0; i < out.getNumSamples(); i += 7)
+                {
+                    repeatable = repeatable && out.getSample (0, i) == same.getSample (0, i);
+                    differs = differs || out.getSample (0, i) != other.getSample (0, i);
+                }
+                if (out.getNumSamples() != loop.getNumSamples() || ! finite || peak > 0.99f || rms < 0.01f || ! repeatable)
+                    bad << Remix::name (p) << " (peak " << juce::String (peak, 2) << ", level " << juce::String (rms, 3) << ") ";
+                if (Remix::isRandom (p))
+                {
+                    ++randomOnes;
+                    differentTakes += differs ? 1 : 0;
+                }
+            }
+            check (bad.isEmpty(), "Auto-chop: all " + juce::String ((int) Remix::numPresets) + " presets make a loop of the same length, with sound, under full scale"
+                                      + (bad.isEmpty() ? juce::String() : " - not: " + bad));
+            check (differentTakes == randomOnes, "Auto-chop: Again gives a different take of the random presets ("
+                                                     + juce::String (differentTakes) + " of " + juce::String (randomOnes) + ")");
+
+            // Stutter fill: everything up to the last beat is the loop itself, the last beat isn't.
+            juce::Random r (3);
+            const auto fill = Remix::render (src, Remix::recipe (Remix::stutterFill, src, r));
+            double before = 0.0, last = 0.0;
+            const int lastBeatAt = loop.getNumSamples() - step * 2;
+            for (int i = 1000; i < lastBeatAt - 1000; ++i)
+                before = juce::jmax (before, (double) std::abs (fill.getSample (0, i) - loop.getSample (0, i)));
+            for (int i = lastBeatAt + 1000; i < loop.getNumSamples(); ++i)
+                last = juce::jmax (last, (double) std::abs (fill.getSample (0, i) - loop.getSample (0, i)));
+            check (before < 0.02 && last > 0.1, "Auto-chop: Stutter fill keeps the loop and changes only its last beat (difference "
+                                                    + juce::String (before, 3) + " before, " + juce::String (last, 2) + " in it)");
         }
 
         // ---- Free instruments: the right installers, from their own pages only ----

@@ -8,6 +8,7 @@
 #include "FreeInstruments.h"
 #include "MusicKey.h"
 #include "Chopper.h"
+#include "Remix.h"
 #include "CueMix.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
@@ -452,6 +453,10 @@ private:
     void chopToPads (int row, int slot, bool atHits, int count);
     void addChops (int sourceId, const std::vector<Chopper::Chop>& chops, double sampleRate, int regionLength, bool atHits);
     void assignChopPads (int row);   // the next pad pressed is the first chop; the rest follow it
+    // Auto-chop: the channel's loop rearranged by a preset (Remix.h), saved as a new loop beside it
+    // (or, for Again, replacing the auto-chop 'replaceId').
+    void autoChop (int row, int slot, int preset, int replaceId = -1);
+    void addRemix (int sourceId, int replaceId, int preset, const juce::File& file, double beats);
     juce::String chopPadsRow;        // uid of the group waiting for its first pad
     // A channel's key as recorded: the one set in its menu, else read from its name, its file's or its group's.
     MusicKey::Key keyOf (const Row& row, const Slot& slot, juce::String* from = nullptr) const;

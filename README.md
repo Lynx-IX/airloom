@@ -719,6 +719,29 @@ reversed if the loop is.
   menu can still learn a different pad.
 - Trim or nudge a chop with its **Edit sample**; rename it like any channel.
 
+## Auto-chop
+
+**Auto-chop** in a loop's menu rearranges it for you: Airloom cuts it at its hits, plays them back in a new pattern and
+saves the result as a **new loop next to the original** - the same length, so it swaps in and out in time, following the
+tempo if the original does, transposed if it is. The original is never changed. The new loops are saved with your
+recordings, in *Auto-chops*.
+
+Drum presets ask for "a kick", "a snare", "a hat" (see Chop to pads for how hits are named) rather than a numbered
+piece, so they work on any drum loop; each chop is brought to the loop's usual hit level first, so quiet hats still
+count. If a loop has no clear snare or hat, the nearest thing stands in.
+- **Favourites:** *Shuffle the bar* (same rhythm, the sounds swapped round), *Surprise me* (random, but with a kick on
+  1 and snares on the backbeat), *Half-time*, *Stutter fill*, *Reverse tail*, *Boom-bap flip*.
+- **Grooves:** *Double-time*, *Four-on-the-floor*, *Jungle shuffle*, *Trap hats* (rolls in 16ths, 32nds and triplets).
+- **Fills**, at the end of the loop: *Snare roll build* (speeding up through the last bar), *Drop-out* (just a kick on the
+  last beat), *Tape stop*.
+- **Feel:** *Skip and swing* (drops some hits, pushes offbeats late), *Ghost notes*, *Pitched* (some hits tuned up or
+  down), *Reverse sprinkle*, *Mirror* (a bar, then its pieces backwards).
+- **Vocals, melodies, pads** (cut on the beat grid, not at hits): *Glitch*, *Stutter vocal* (the first sixteenth
+  repeated before the phrase lands), *Reverse swells* (each bar's last beat is the next one's start, backwards).
+- **Again**: an auto-chop's own menu > Auto-chop > *Again* makes another take of the same preset in its place (in time,
+  if it's playing). Shuffle, Surprise me, Jungle, Trap hats, Skip and swing, Ghost notes, Pitched, Reverse sprinkle and
+  Glitch come out different every time; the rest are the same each time.
+
 ## Sync with other apps (Ableton Link)
 
 **Settings > Sync > Ableton Link** joins a Link session on the same network (wired or Wi-Fi): Ableton Live, Bitwig,
