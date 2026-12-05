@@ -522,7 +522,7 @@ namespace Theme
             g.drawRect (0, 0, width, height);
         }
 
-        juce::Font getPopupMenuFont() override   { return juce::Font (juce::FontOptions (15.0f)); }
+        juce::Font getPopupMenuFont() override   { return juce::Font (juce::FontOptions (17.5f)); }   // menus: big enough to read at a glance
 
         //==============================================================================
         // Tabs (the Settings window): plain labels, the open one in full text with an accent line under it.
