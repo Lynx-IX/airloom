@@ -334,8 +334,12 @@ MainComponent::MainComponent()
     bpmSlider.onDragStart = [this] { bpmAtPress = bpmSlider.getValue(); };
     bpmSlider.onDragEnd = [this]
     {
-        if (std::abs (bpmSlider.getValue() - bpmAtPress) < 0.001)
+        // A click that wobbled a few pixels moves it by a fraction of a BPM: still a click, to type.
+        if (std::abs (bpmSlider.getValue() - bpmAtPress) < 0.5)
+        {
+            setBpm (bpmAtPress);
             bpmSlider.showTextBox();
+        }
         else
             setBpm (std::round (bpmSlider.getValue()));
     };
