@@ -118,6 +118,10 @@ private:
     // Ableton Link (Settings > Sync): with other apps in the session, Airloom follows its tempo and bar.
     LinkSync link;
     VisualsFeed visuals;   // Settings > Sync > Send to visuals (docs/visuals-feed.md)
+    bool captureFriendly = false;            // Settings > Look > Show up in screen capture
+    int defaultRenderer = -1;                // the window's own renderer (Direct2D), to go back to
+    juce::ComponentPeer* rendererPeer = nullptr;
+    void updateRenderer();
     std::atomic<juce::int64> linkAnchorRaw { 0 };  // audio thread: the session's bar start on the sample clock
     std::atomic<int> outputLatency { 0 };
     bool applyingLink = false;

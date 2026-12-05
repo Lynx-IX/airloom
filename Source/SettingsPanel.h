@@ -12,6 +12,8 @@ public:
     std::function<void (int)> onTheme;
     std::function<void (float)> onZoom;
     std::function<void (bool)> onRearrange, onDockFolded, onSamplesFolded;
+    juce::ToggleButton captureToggle;   // Look: draw in software, so OBS Window Capture sees the window
+    juce::Label captureNote;
 
     SettingsPanel (juce::AudioDeviceManager& devices, int tab, float zoom, bool rearrange, bool dockFolded, bool samplesFolded)
     {
@@ -27,6 +29,13 @@ public:
         look->addAndMakeVisible (themeBox);
         look->addAndMakeVisible (zoomLabel);
         look->addAndMakeVisible (zoomSlider);
+        look->addAndMakeVisible (captureToggle);
+        look->addAndMakeVisible (captureNote);
+        captureToggle.setButtonText ("Show up in screen capture (OBS Window Capture)");
+        captureNote.setText ("Draws the window without the graphics card, so apps like OBS can capture it. "
+                             "Uses a little more CPU. Off is smoother on most computers.", juce::dontSendNotification);
+        captureNote.setColour (juce::Label::textColourId, Theme::textDim);
+        captureNote.setFont (juce::FontOptions (12.5f));
         themeLabel.setText ("Theme", juce::dontSendNotification);
         for (int i = 0; i < Theme::numPalettes; ++i)
             themeBox.addItem (Theme::palettes[i].name, i + 1);
@@ -83,6 +92,9 @@ public:
         row = look.removeFromTop (30);
         zoomLabel.setBounds (row.removeFromLeft (80));
         zoomSlider.setBounds (row.removeFromLeft (320));
+        look.removeFromTop (18);
+        captureToggle.setBounds (look.removeFromTop (30));
+        captureNote.setBounds (look.removeFromTop (40).withTrimmedLeft (26));
 
         auto layout = page;
         for (auto* t : { &rearrangeToggle, &dockToggle, &samplesToggle })

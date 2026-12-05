@@ -276,6 +276,7 @@ MainComponent::MainComponent()
     if (const auto out = settings.getUserSettings()->getValue ("clockOut"); out.isNotEmpty())  setClockOut (out);
     if (settings.getUserSettings()->getBoolValue ("linkOn", false))                         setLinkEnabled (true);
     visuals.setEnabled (settings.getUserSettings()->getBoolValue ("visualsFeed", false));
+    captureFriendly = settings.getUserSettings()->getBoolValue ("captureFriendly", false);
     if (const auto in = settings.getUserSettings()->getValue ("clockIn"); in.isNotEmpty())    setClockIn (in);
     {
         auto* props = settings.getUserSettings();
@@ -773,6 +774,13 @@ void MainComponent::showSettings (int tab)
     };
     openSettings = panel;
     panel->onZoom = [this] (float z) { setZoom (z); };
+    panel->captureToggle.setToggleState (captureFriendly, juce::dontSendNotification);
+    panel->captureToggle.onClick = [this, panel]
+    {
+        captureFriendly = panel->captureToggle.getToggleState();
+        settings.getUserSettings()->setValue ("captureFriendly", captureFriendly);
+        updateRenderer();
+    };
     panel->onRearrange = [this] (bool on) { setRearrangeToFit (on); };
     panel->onDockFolded = [this] (bool fold) { setLiveDockFolded (fold); };
     panel->onSamplesFolded = [this] (bool fold)
@@ -8296,8 +8304,31 @@ void MainComponent::showSetTimerMenu()
     });
 }
 
+// JUCE 8 draws the window with Direct2D, which window capture (OBS's BitBlt) reads as black and
+// white blocks. "Show up in screen capture" switches the window to JUCE's software renderer.
+// Checked every tick, as Windows can rebuild the window (and its renderer) at any time.
+void MainComponent::updateRenderer()
+{
+    auto* peer = getPeer();
+    if (peer == nullptr)
+        return;
+    const auto renderers = peer->getAvailableRenderingEngines();
+    if (defaultRenderer < 0 || peer != rendererPeer)
+    {
+        rendererPeer = peer;
+        defaultRenderer = peer->getCurrentRenderingEngine();   // what JUCE picked for a new window
+    }
+    const int want = captureFriendly ? renderers.indexOf ("Software Renderer") : defaultRenderer;
+    if (want >= 0 && peer->getCurrentRenderingEngine() != want)
+    {
+        peer->setCurrentRenderingEngine (want);
+        repaint();
+    }
+}
+
 void MainComponent::timerCallback()
 {
+    updateRenderer();
     updateMidiLeds();   // sends only lights that changed (channels starting, groups muting)
     updateFireButtons();
     freezeHold.releaseSeconds = (float) fadeTimeSlider.getValue();

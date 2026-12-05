@@ -493,7 +493,7 @@ saved automatically, so the app reopens exactly where you left off.
   that opens its options - the same menu as clicking its name or right-clicking it. **F1** (or Set > Manual) opens
   this manual inside Airloom; Set > Welcome screen shows the first-run welcome again.
 - **Settings** (the header button, Set > Settings, or **Ctrl ,**) has three tabs: **Audio** (the interface, buffer
-  size, inputs), **Look** (theme and zoom) and **Layout** (rearranging groups to fit the window, folding the LIVE dock
+  size, inputs), **Look** (theme, zoom, and "Show up in screen capture" for OBS Window Capture) and **Layout** (rearranging groups to fit the window, folding the LIVE dock
   and the samples list). The window remembers its size, place and whether it was maximised.
 - **Shortcuts:** Ctrl S save (Ctrl Shift S save as a new folder), Ctrl O open, Ctrl N new set, Ctrl Z / Ctrl Y undo and
   redo, Ctrl + / Ctrl - / Ctrl 0 zoom, Ctrl , settings, F1 the manual, F11 stage view, Esc stop all (or cancel MIDI learn).
