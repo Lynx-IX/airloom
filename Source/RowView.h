@@ -267,13 +267,13 @@ public:
         if (! e.mouseWasClicked())
             return;
 
-        // Empty: click loads. Otherwise the name (or a right-click anywhere) opens the menu.
-        // A compact tile plays or stops on a click instead.
+        // Empty: click loads. A right-click anywhere (or the ... button) opens the menu, so a
+        // stray click never does. A compact tile plays or stops on a click instead.
         if ((state == State::empty || compact) && ! e.mods.isPopupMenu())
         {
             if (onPlay) onPlay();
         }
-        else if ((e.mods.isPopupMenu() || nameArea.contains (e.getPosition())) && onMenu)
+        else if (e.mods.isPopupMenu() && onMenu)
         {
             onMenu();
         }
@@ -624,9 +624,9 @@ public:
         {
             if (onToggleCollapsed) onToggleCollapsed();
         }
-        else if (nameArea.contains (e.getPosition()) && onHeaderMenu)
+        else if (e.mods.isPopupMenu() && nameArea.contains (e.getPosition()) && onHeaderMenu)
         {
-            onHeaderMenu();
+            onHeaderMenu();   // right-click only: a stray click on the name does nothing
         }
     }
 

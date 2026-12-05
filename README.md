@@ -88,7 +88,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   edge to go back to automatic. The **<** button folds the
   samples list into a thin strip to give the groups more room (click the strip to open it again).
 - Each group is a layer, with its own volume fader, meter and mute on the left. A new set starts with a
-  **Samples** group and a **Live Loops** group (where loops recorded with no key land). Click a group's name to rename it, recolour it, remove it, or add a channel.
+  **Samples** group and a **Live Loops** group (where loops recorded with no key land). Right-click a group's name to rename it, recolour it, remove it, or add a channel.
   **GROUP** (in the header) adds one (up to 8).
 - **Collapse a group** with the arrow by its name (or *Collapse* in its name menu; *Collapse all groups* /
   *Expand all groups* do every group). A collapsed group is a short bar: its name, MUTE and FX, and a tile per
@@ -97,8 +97,8 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   same way: each strip becomes a tile, lit while it's live (unmuted, and for an input, monitored) - click a tile to
   mute or unmute that strip.
 - **Channels** each hold one sample with its own volume. Drag samples from the panel (or straight from Explorer) onto
-  a channel, or onto a group to fill its empty channels. **+** at the end of a group adds a channel. Click a channel's
-  name (or right-click it) to load, rename, switch between Loop and Play once, move, clear or remove it.
+  a channel, or onto a group to fill its empty channels. **+** at the end of a group adds a channel. Right-click a channel's
+  name (or click its ... button) to load, rename, switch between Loop and Play once, move, clear or remove it.
 - **Drag a channel** (by its name or background) to reorder it within its group or move it to another group; a line in
   the group's colour shows where it will land. A playing loop keeps playing when reordered; moved to another group, it
   fades out and back in there.
@@ -130,7 +130,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   top; the arrow keys move the last handle you touched by 1 ms (10 ms with Shift).
 - **Reverse:** a channel's menu > **Play reversed** flips the sample (it crossfades over if playing). The channel
   shows `REV`. Works with smooth loop points and overdubs; recorded files stay forwards on disk.
-- **Samples that aren't cut as loops:** click the channel name > **Smooth loop point** and pick a blend time
+- **Samples that aren't cut as loops:** right-click the channel name > **Smooth loop point** and pick a blend time
   (0.5-8 s). The end of the sample is blended into its start so it repeats without a jump; the channel shows `~`.
   Longer blends are smoother but shorten the loop by that much (at most a third of the sample).
 - Each group has its own **colour**, one of 16 (change it from the group name menu); a new group gets whichever
@@ -158,7 +158,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   A new set has an **Inputs** group and an **Instruments** group; **GROUP** > *Input group* or *Instrument group*
   adds more (up to 8 live groups), e.g. "Synths" and "Drones". Like a loop group, each has a **fader**, meter,
   **MUTE** and **FX** on its left that act on everything in it (Space sends included), and **+** to add an input or
-  instrument to it. Click its name to rename it, recolour it or remove it (its strips move to another group of the
+  instrument to it. Right-click its name to rename it, recolour it or remove it (its strips move to another group of the
   same kind); drag its name to move it, and its right edge to set how many strips sit on a line. Move a strip to
   another group from its name menu > *Move to group*, or **drag the strip** (by its name or background) to reorder it
   in its group or drop it into another - a line in the group's colour shows where it will land. Live group faders and mutes can be MIDI-learned and are saved
@@ -172,7 +172,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   after the effects, the fader and mute.
 - **MONITOR** is off by default so a mic can't feed back when the app opens. With monitoring off the meter shows the
   input itself instead, so you can set your interface gain first, then switch MONITOR on.
-- Click an input's name to rename it or choose its source: input 1, input 2, or inputs 1 + 2 as one stereo channel.
+- Right-click an input's name to rename it or choose its source: input 1, input 2, or inputs 1 + 2 as one stereo channel.
 - **FX** opens the effects chain, in signal order:
   - **Channel** - gain (-24 to +24 dB) and pan
   - **Gate** - silences hiss and room noise below a threshold, between phrases
@@ -184,7 +184,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   - **Reverb** - a lush ambient reverb: **decay** up to 20 s, size, tone (bright/warm/dark), pre-delay,
     **movement** (slow modulation for a shimmering tail) and mix
   Each has its own on/off switch; double-click any knob to reset it. The Mic starts with low cut and reverb on.
-- **Plug-in effect on an input** (auto-tune, vocoder, anything VST3): click the input's name > *Plug-in effect* and
+- **Plug-in effect on an input** (auto-tune, vocoder, anything VST3): right-click the input's name > *Plug-in effect* and
   pick one - e.g. a pitch-correction plug-in, from gentle to hard robotic auto-tune. It runs first, before
   the built-in chain. *Open ...* in the same menu shows its window (set its key there to match what
   you're playing). It's saved with the set, included in recordings made with effects and left out of dry ones. The input
@@ -195,7 +195,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 - **Beat lights:** four lights next to BPM (and in the looper) pulse in time, one per beat of the bar, beat 1
   outlined brighter. TAP sets where beat 1 falls. While recording, the looper's lights turn red and count from the
   moment you pressed REC, and the status shows "bar N - beat N" - handy for stopping on a bar line with Snap to bars.
-- **Set BPM from a loop:** click a loop channel's name > *Set BPM from this loop*. It offers the tempo written in the
+- **Set BPM from a loop:** right-click a loop channel's name > *Set BPM from this loop*. It offers the tempo written in the
   file name (e.g. "Drum Loop 72 BPM") and the tempos that fit the loop's length as a whole number of bars
   ("2 bars = 88.42 BPM", "4 bars = 176.84 BPM"...) - pick the one that sounds right. If the loop is playing, beat 1
   lines up with its start. BPM is kept to hundredths, so recorded loops snapped to bars stay locked to it.
@@ -270,7 +270,7 @@ The looper controls (REC, DUB, UNDO, loop length and status) sit in the middle o
    overdub.
 
 - **With or without effects:** loops are recorded with the input's effects by default (exactly what you hear).
-  Click an input's name > *Record loops dry* to record it clean, so the loop's effects can be changed afterwards.
+  Right-click an input's name > *Record loops dry* to record it clean, so the loop's effects can be changed afterwards.
   The input shows "records dry" when set.
 - **Length** (the menu next to UNDO): **Free length** (exactly as long as you played), **Snap to bars** (rounds to
   whole bars at the BPM - stop a little late and it trims, stop early and it records on to the bar line), or
@@ -322,7 +322,7 @@ play the moment you play them.
 
 The Inputs group starts with two (Mic on interface input 1, Instrument on input 2). **+** on an input group adds another, up to
 eight - it takes the first interface input no other strip uses, or input 1 again when they're all taken (the same
-mic through a second set of effects). Click an input's name to pick its source: any single
+mic through a second set of effects). Right-click an input's name to pick its source: any single
 interface input (**Mono input**), or two side by side as a **Stereo pair** (e.g. a synth or a stereo mic on 3+4).
 **Remove input** is in the same menu; MIDI assigned to later inputs moves down with them. Airloom opens every input
 on the interface (up to 16), so there's nothing to switch on in Settings > Audio. Through Windows Audio, many interfaces
@@ -491,7 +491,7 @@ saved automatically, so the app reopens exactly where you left off.
   learn prompts and MIDI devices, and at its right end shows what's busy (samples or an instrument loading, a set
   being packed). Dialogs (rename, confirm) highlight the button Enter presses.
 - **Finding things:** every channel, group and input or instrument strip has a small **...** button (top right)
-  that opens its options - the same menu as clicking its name or right-clicking it. **F1** (or Set > Manual) opens
+  that opens its options - the same menu as right-clicking its name. **F1** (or Set > Manual) opens
   this manual inside Airloom; Set > Welcome screen shows the first-run welcome again.
 - **Settings** (the header button, Set > Settings, or **Ctrl ,**) has three tabs: **Audio** (the interface, buffer
   size, inputs), **Look** (theme, zoom, and "Show up in screen capture" for OBS Window Capture) and **Layout** (rearranging groups to fit the window, folding the LIVE dock
@@ -636,7 +636,7 @@ remembers the choice, and if the interface is unplugged it waits for it and reop
 Each input strip remembers the name its interface gives its input, as well as the number. If a set opens with the
 inputs listed differently (another driver, another order), a strip moves back to its input by name, and a message says
 so. On another interface altogether - a laptop's mic, a friend's interface - a message names the strips to check:
-click an input's name to pick its source. It's said once; after that the new inputs are remembered.
+right-click an input's name to pick its source. It's said once; after that the new inputs are remembered.
 
 ## Headphones: the cue output (click and preview)
 

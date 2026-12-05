@@ -227,7 +227,7 @@ public:
         const char* steps[][2] = {
             { "1   Pick your audio interface", "Settings > Audio (or the button below). Use the smallest buffer that plays without crackles." },
             { "2   Bring in sound", "Drop audio files onto the Samples group, or arm an input or instrument in the LIVE dock and press REC to record a loop." },
-            { "3   Find your way around", "Click a name, or the  ...  button, for its options. Ctrl Z undoes. F1 opens the manual any time." },
+            { "3   Find your way around", "Right-click a name, or click the  ...  button, for its options. Ctrl Z undoes. F1 opens the manual any time." },
         };
         for (auto& s : steps)
         {

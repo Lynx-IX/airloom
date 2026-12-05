@@ -8,7 +8,7 @@
 #include "Theme.h"
 
 // A live group on screen: like a loop group, its name, FX, + and group fader on the left,
-// then its input or instrument strips in a grid. Drag the name to move it, click the name
+// then its input or instrument strips in a grid. Drag the name to move it, right-click the name
 // for its menu; the right edge sets how many strips sit on a line. The arrow by the name
 // collapses it to a short bar: name, MUTE and FX, and a tile per strip (lit while the strip
 // is live; a click mutes or unmutes it).
@@ -331,8 +331,7 @@ public:
 
         if (nameArea.contains (e.getPosition()))
         {
-            if (onHeaderMenu) onHeaderMenu();
-            return;
+            return;   // the menu is a right-click (or ...), so a stray click does nothing
         }
 
         if (collapsed)

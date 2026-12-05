@@ -151,7 +151,7 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (e.mouseWasClicked() && (e.mods.isPopupMenu() || nameArea.getUnion (detailArea).contains (e.getPosition())) && onMenu)
+        if (e.mouseWasClicked() && e.mods.isPopupMenu() && onMenu)   // right-click (or ...): a stray click does nothing
             onMenu();
     }
 

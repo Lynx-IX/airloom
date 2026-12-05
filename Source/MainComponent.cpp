@@ -4570,7 +4570,7 @@ void MainComponent::addInput (const juce::String& groupUid)
     applyInput (i);
     saveSession();
 
-    infoMessage = in.name + " added on interface input " + juce::String (in.channel + 1) + " - click its name to pick another";
+    infoMessage = in.name + " added on interface input " + juce::String (in.channel + 1) + " - right-click its name to pick another";
     repaint();
 }
 
@@ -8789,7 +8789,7 @@ void MainComponent::paint (juce::Graphics& g)
     }
     else if (liveSet.pool.isEmpty())
     {
-        message = "Load your samples on the left, then drag them onto the channels. Click a name for options.";
+        message = "Load your samples on the left, then drag them onto the channels. Right-click a name for options.";
     }
     else if (! looperBar.showsStatus() && message.isEmpty())
     {
