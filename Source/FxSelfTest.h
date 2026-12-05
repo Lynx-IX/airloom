@@ -30,6 +30,7 @@
 #include "TimeStretch.h"
 #include "VisualsFeed.h"
 #include "FreeInstruments.h"
+#include "MusicKey.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
@@ -2820,6 +2821,22 @@ namespace FxSelfTest
             check (back.instruments.size() == 2 && back.instruments[0].soloed && ! back.instruments[1].soloed
                        && LiveSet::editText (*xml) == LiveSet::editText (*unsoloed.toXml (folder)),
                    "Solos are saved with the set, and pressing SOLO is playing, not an undo step");
+        }
+
+        // ---- Keys by name, for Transpose ----
+        {
+            using MusicKey::parse;
+            auto is = [] (MusicKey::Key k, int root, bool minor) { return k.valid() && k.root == root && k.minor == minor; };
+            const bool names = is (parse ("Pad Bb major"), 10, false) && is (parse ("bass_Ebm_120"), 3, true)
+                            && is (parse ("Loop A minor 2"), 9, true) && is (parse ("C Major"), 0, false)
+                            && is (parse ("lead F# min"), 6, true) && is (parse ("Gmaj7 keys"), 7, false)
+                            && ! parse ("Bass loop").valid() && ! parse ("Ambient rain").valid() && ! parse ("Program 5").valid()
+                            && ! parse ("Kick 120").valid();
+            const bool moves = MusicKey::offset (10, 0) == 2 && MusicKey::offset (0, 10) == -2 && MusicKey::offset (0, 6) == 6
+                            && MusicKey::offset (0, 7) == -5
+                            && MusicKey::matchingRoot ({ 0, false }, { 9, true }) == 0      // C major sits with A minor as it is
+                            && MusicKey::matchingRoot ({ 9, true }, { 7, false }) == 4;     // A minor with G major: E minor
+            check (names && moves, "Keys are read from names (Bb major, Ebm, F# min) but not from words like Bass, and transposing takes the nearest way");
         }
 
         // ---- Free instruments: the right installers, from their own pages only ----

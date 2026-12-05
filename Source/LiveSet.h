@@ -47,6 +47,8 @@ struct LiveSet
         SampleShape shape;             // trim, fades and gain (Edit sample...)
         double beats = 0.0;            // > 0: it follows the tempo, lasting this many beats at any BPM
         int semitones = 0;             // transposed up or down, keeping its length
+        int keyRoot = -1;              // its key as recorded (0 = C ... 11 = B), set in its menu; -1 = read from its name
+        bool keyMinor = false;
         FxSettings fx;                 // this channel's own effects, before the row's
         juce::String uid = newUid();   // what MIDI assignments refer to
 

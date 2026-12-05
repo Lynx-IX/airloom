@@ -6,6 +6,7 @@
 #include "LinkSync.h"
 #include "VisualsFeed.h"
 #include "FreeInstruments.h"
+#include "MusicKey.h"
 #include "CueMix.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
@@ -408,7 +409,7 @@ private:
     bool anyArmed() const;
     void collectFinishedTake();
     int findOrCreateLiveLoopsRow();
-    void swapPlayingClip (Row& row, Slot& slot, LoopClipPtr clip);
+    void swapPlayingClip (Row& row, Slot& slot, LoopClipPtr clip, double fadeSeconds = 0.02);
     void persistLiveClip (Slot& slot);
     void updateLooperStatus();
     juce::File recordingsFolder();
@@ -445,6 +446,8 @@ private:
     static bool followsTempo (const Slot& s)   { return s.beats > 0.0 && ! s.oneShot; }
     static bool playsProcessed (const Slot& s)   { return followsTempo (s) || s.semitones != 0; }   // stretched or transposed
     void setTranspose (Slot& slot, int semitones);
+    // A channel's key as recorded: the one set in its menu, else read from its name, its file's or its group's.
+    MusicKey::Key keyOf (const Row& row, const Slot& slot, juce::String* from = nullptr) const;
     void withPlayable (const Slot& slot, LoopClipPtr base, std::function<void (LoopClipPtr)> then);
     void withPlayableClip (const Slot& slot, std::function<void (LoopClipPtr)> then);   // withClip, then withPlayable
     void scheduleRetempo();      // a moment after the BPM settles, loops that follow it are stretched to it

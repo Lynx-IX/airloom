@@ -4214,18 +4214,71 @@ void MainComponent::showChannelMenu (int row, int slot)
     }
     m.addSubMenu ("Set BPM from this loop", tempo, ! tempoChoices.empty());
     m.addItem (61, "Follow the tempo (stretch to the BPM)", hasFile && ! s.oneShot, followsTempo (s));
-    juce::PopupMenu transpose;
+    // Transpose: to real keys when its key is known, else (and always, in a submenu) by semitones.
+    juce::String keyFrom;
+    const auto key = keyOf (r, s, &keyFrom);
+    auto signedSteps = [] (int st) { return st == 0 ? juce::String ("0") : (st > 0 ? "+" : "") + juce::String (st); };
+    juce::PopupMenu bySemitones;
     for (int st = 12; st >= -12; --st)
     {
         if (st == 0)
-            transpose.addSeparator();
-        transpose.addItem (312 + st, st == 0 ? juce::String ("Original key") : (st > 0 ? "+" : "") + juce::String (st)
-                                         + (std::abs (st) == 1 ? " semitone" : " semitones") + (std::abs (st) == 12 ? " (an octave)" : ""),
-                           true, s.semitones == st);
+            bySemitones.addSeparator();
+        bySemitones.addItem (312 + st, st == 0 ? juce::String ("Original key") : signedSteps (st)
+                                           + (std::abs (st) == 1 ? " semitone" : " semitones") + (std::abs (st) == 12 ? " (an octave)" : ""),
+                             true, s.semitones == st);
         if (st == 0)
-            transpose.addSeparator();
+            bySemitones.addSeparator();
     }
-    m.addSubMenu ("Transpose" + juce::String (s.semitones != 0 ? " (" + juce::String (s.semitones > 0 ? "+" : "") + juce::String (s.semitones) + ")" : ""),
+    juce::PopupMenu transpose;
+    if (key.valid())
+    {
+        transpose.addSectionHeader ("Its key: " + MusicKey::name (key) + " (" + keyFrom + ")");
+        PadLayout playing;
+        const auto setKey = currentKey (playing) ? MusicKey::parse (playing.keyName()) : MusicKey::Key();
+        if (setKey.valid())
+        {
+            const int st = MusicKey::offset (key.root, MusicKey::matchingRoot (key, setKey));
+            transpose.addItem (345, "Match the instruments (" + MusicKey::name (setKey) + "):  "
+                                    + MusicKey::name (MusicKey::transposed (key, st)) + "  (" + signedSteps (st) + ")",
+                               true, false);
+            transpose.addSeparator();
+        }
+        for (int st = 6; st >= -5; --st)
+            transpose.addItem (330 + (key.root + st + 12) % 12,
+                               MusicKey::name (MusicKey::transposed (key, st)) + (st == 0 ? juce::String ("  (original)") : "  (" + signedSteps (st) + ")"),
+                               true, s.semitones == st || (st == 0 && s.semitones == 0));
+        transpose.addSeparator();
+        transpose.addSubMenu ("By semitones (octaves too)", bySemitones);
+    }
+    else
+    {
+        transpose.addSectionHeader ("Set its key (below) to pick keys by name");
+        for (int st = 12; st >= -12; --st)
+        {
+            if (st == 0)
+                transpose.addSeparator();
+            transpose.addItem (312 + st, st == 0 ? juce::String ("Original key") : signedSteps (st)
+                                             + (std::abs (st) == 1 ? " semitone" : " semitones") + (std::abs (st) == 12 ? " (an octave)" : ""),
+                               true, s.semitones == st);
+            if (st == 0)
+                transpose.addSeparator();
+        }
+    }
+    juce::PopupMenu keyMajor, keyMinor, itsKey;
+    for (int n = 0; n < 12; ++n)
+    {
+        keyMajor.addItem (350 + n, juce::String (PadLayout::noteNames[n]) + " major", true, key.valid() && ! key.minor && key.root == n);
+        keyMinor.addItem (370 + n, juce::String (PadLayout::noteNames[n]) + " minor", true, key.valid() && key.minor && key.root == n);
+    }
+    itsKey.addSectionHeader ("The key it was recorded or written in");
+    itsKey.addSubMenu ("Major", keyMajor);
+    itsKey.addSubMenu ("Minor", keyMinor);
+    itsKey.addItem (349, s.keyRoot >= 0 ? "Read it from the name again" : "Read from its name", s.keyRoot >= 0);
+    transpose.addSeparator();
+    transpose.addSubMenu ("Its key" + juce::String (key.valid() ? ": " + MusicKey::name (key) : juce::String (" (not set)")), itsKey);
+    const auto nowKey = MusicKey::transposed (key, s.semitones);
+    m.addSubMenu ("Transpose" + juce::String (s.semitones == 0 ? juce::String()
+                                              : " (" + (key.valid() ? MusicKey::name (nowKey) + ", " : juce::String()) + signedSteps (s.semitones) + ")"),
                   transpose, hasFile);
     m.addSeparator();
     m.addItem (40, "Overdub on this loop", hasFile && ! s.oneShot && s.playing);
@@ -4301,6 +4354,40 @@ void MainComponent::showChannelMenu (int row, int slot)
 
             updateRowViews();
             saveSession();
+        }
+
+        if (choice >= 330 && choice < 342)   // a key by name: the nearest way there
+        {
+            if (const auto k = keyOf (rw, sl); k.valid())
+            {
+                if (sl.id == overdubSlotId)
+                    stopOverdubbing();
+                setTranspose (sl, MusicKey::offset (k.root, choice - 330));
+            }
+            return;
+        }
+        if (choice == 345)   // match the key the instruments are in
+        {
+            PadLayout playing;
+            const auto k = keyOf (rw, sl);
+            const auto target = currentKey (playing) ? MusicKey::parse (playing.keyName()) : MusicKey::Key();
+            if (k.valid() && target.valid())
+            {
+                if (sl.id == overdubSlotId)
+                    stopOverdubbing();
+                setTranspose (sl, MusicKey::offset (k.root, MusicKey::matchingRoot (k, target)));
+            }
+            return;
+        }
+        if (choice == 349 || (choice >= 350 && choice < 362) || (choice >= 370 && choice < 382))   // its own key
+        {
+            sl.keyRoot = choice == 349 ? -1 : (choice - 350) % 20;
+            sl.keyMinor = choice >= 370;
+            infoMessage = (sl.label.isNotEmpty() ? sl.label : sl.file.getFileNameWithoutExtension()) + " is in "
+                        + (keyOf (rw, sl).valid() ? MusicKey::name (keyOf (rw, sl)) : juce::String ("an unknown key"))
+                        + " - Transpose now offers keys by name";
+            saveSession();
+            return;
         }
 
         if (choice >= 300 && choice <= 324)
@@ -5894,19 +5981,20 @@ int MainComponent::findOrCreateLiveLoopsRow()
     return (int) liveSet.rows.size() - 1;
 }
 
-void MainComponent::swapPlayingClip (Row& row, Slot& slot, LoopClipPtr clip)
+void MainComponent::swapPlayingClip (Row& row, Slot& slot, LoopClipPtr clip, double fadeSeconds)
 {
-    // Same phase, very short crossfade: the change is inaudible apart from the new material.
+    // Same phase, a crossfade: very short by default, so the change is inaudible apart from the new
+    // material; longer for a key change, so the old key melts into the new one.
     if (! slot.playing)
         return;
     juce::ignoreUnused (row);
-    withPlayable (slot, std::move (clip), [this, id = slot.id] (LoopClipPtr playable)
+    withPlayable (slot, std::move (clip), [this, id = slot.id, fadeSeconds] (LoopClipPtr playable)
     {
         auto [r, s] = liveSet.findSlot (id);
         if (s == nullptr || ! s->playing || playable == nullptr)
             return;
-        engineFor (*r).stopLoop (s->id, 0.02);
-        engineFor (*r).startLoop (s->id, playable, 0.02, dbToGain (s->volumeDb), s->anchor);
+        engineFor (*r).stopLoop (s->id, fadeSeconds);
+        engineFor (*r).startLoop (s->id, playable, fadeSeconds, dbToGain (s->volumeDb), s->anchor);
         s->playingClip = playable;
     });
 }
@@ -6024,10 +6112,31 @@ void MainComponent::retempoPlaying()
         }
 }
 
+MusicKey::Key MainComponent::keyOf (const Row& row, const Slot& slot, juce::String* from) const
+{
+    auto said = [from] (const char* how) { if (from != nullptr) *from = how; };
+    if (slot.keyRoot >= 0)
+    {
+        said ("set by you");
+        return { slot.keyRoot, slot.keyMinor };
+    }
+    if (const auto k = MusicKey::parse (slot.label); k.valid())                              { said ("from its name");       return k; }
+    if (const auto k = MusicKey::parse (slot.file.getFileNameWithoutExtension()); k.valid()) { said ("from its file's name"); return k; }
+    if (const auto k = MusicKey::parse (row.name); k.valid())                                { said ("from its group's name"); return k; }
+    return {};
+}
+
 void MainComponent::setTranspose (Slot& slot, int semitones)
 {
     slot.semitones = juce::jlimit (-24, 24, semitones);
     const auto name = slot.label.isNotEmpty() ? slot.label : slot.file.getFileNameWithoutExtension();
+    const auto* slotRow = liveSet.findSlot (slot.id).first;
+    const auto k = slotRow != nullptr ? keyOf (*slotRow, slot) : MusicKey::Key();
+    if (k.valid())
+        infoMessage = name + " now plays in " + MusicKey::name (MusicKey::transposed (k, slot.semitones))
+                    + (slot.semitones == 0 ? juce::String (" (its original key)")
+                                           : " (" + juce::String (slot.semitones > 0 ? "+" : "") + juce::String (slot.semitones) + ")");
+    else
     infoMessage = name + (slot.semitones == 0 ? juce::String (" plays in its original key")
                                               : " transposed " + juce::String (slot.semitones > 0 ? "+" : "") + juce::String (slot.semitones)
                                                     + (std::abs (slot.semitones) == 1 ? " semitone" : " semitones"));
@@ -6037,8 +6146,8 @@ void MainComponent::setTranspose (Slot& slot, int semitones)
         auto [r, s] = liveSet.findSlot (id);
         if (s == nullptr || base == nullptr)
             return;
-        if (s->playing)
-            swapPlayingClip (*r, *s, base);
+        if (s->playing)   // the new key blends in over a bar (half a second to four)
+            swapPlayingClip (*r, *s, base, juce::jlimit (0.5, 4.0, liveSet.beatsPerBar * 60.0 / juce::jmax (20.0, liveSet.bpm)));
         else
             withPlayable (*s, base, [] (LoopClipPtr) {});
     });

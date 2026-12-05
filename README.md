@@ -686,6 +686,14 @@ background a moment after the tempo settles, so playing it costs no more than an
 length (and its place in time, if it's playing). Like tempo stretching, the transposed copy is made in the background,
 and it works together with Follow the tempo. Overdubbing a transposed loop makes the transposed version its audio.
 
+- **Keys by name:** when Airloom knows a channel's key, Transpose lists keys ("D minor (+5)") instead of semitones, each
+  reached the nearest way. It reads the key from the channel's name, its file's name or its group's ("Pad Bb major",
+  "bass_Ebm_120", a group called "C Major"), or set it under *Transpose > Its key*. Semitones and octaves are still in
+  *By semitones*.
+- **Match the instruments:** when an instrument has a key, *Match the instruments* moves the loop into it (to the
+  relative major or minor when the modes differ, so a C major loop with A minor stays as it is).
+- **Smooth changes:** a playing loop blends from its old key into the new one over a bar (half a second to four).
+
 ## Sync with other apps (Ableton Link)
 
 **Settings > Sync > Ableton Link** joins a Link session on the same network (wired or Wi-Fi): Ableton Live, Bitwig,
