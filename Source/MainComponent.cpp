@@ -2313,6 +2313,30 @@ void MainComponent::openFromCommandLine (const juce::String& commandLine)
                     self->autoChop (0, 0, Remix::boomBap);
                 }
             });
+        if (const int n = AppFolder::devCard(); n >= 0 && ! liveSet.rows.empty() && n < (int) liveSet.rows.front().slots.size())
+            juce::Timer::callAfterDelay (19000, [safe = juce::Component::SafePointer<MainComponent> (this), n]
+            {
+                if (auto* self = safe.getComponent())
+                {
+                    // Snapshots of the card as a loop, a one-shot and an empty channel, for checking its layout.
+                    auto st = self->channelPanelState (0, n);
+                    auto snap = [&] (const ChannelPanel::State& state, const char* name)
+                    {
+                        ChannelPanel panel (state, Theme::rowColour (self->liveSet.rows.front().colour));
+                        auto image = panel.createComponentSnapshot (panel.getLocalBounds());
+                        juce::FileOutputStream out (AppFolder::overridden().getChildFile (name));
+                        out.setPosition (0);
+                        out.truncate();
+                        juce::PNGImageFormat().writeImageToStream (image, out);
+                    };
+                    snap (st, "card-loop.png");
+                    auto once = st; once.oneShot = true; once.follows = false;
+                    snap (once, "card-oneshot.png");
+                    ChannelPanel::State empty; empty.title = "Empty channel"; empty.canMoveLeft = true;
+                    snap (empty, "card-empty.png");
+                    self->showChannelPanel (0, n);
+                }
+            });
     }
 }
 
@@ -3483,7 +3507,7 @@ void MainComponent::rebuildRows()
         view->onPlay = [this, i] (int s) { playPressed (i, s); };
         view->onCrossfade = [this, i] (int s) { crossfadePressed (i, s); };
         view->onDub = [this, i] (int s) { channelDubPressed (i, s); };
-        view->onMenu = [this, i] (int s) { showChannelMenu (i, s); };
+        view->onMenu = [this, i] (int s) { showChannelPanel (i, s); };
         view->onHeaderMenu = [this, i] { showRowMenu (i); };
         view->onToggleCollapsed = [this, i] { toggleCollapsed (i); };
         view->onAddChannel = [this, i] { addChannel (i); };
@@ -4319,8 +4343,10 @@ void MainComponent::addChannel (int row)
     saveSession();
 }
 
-void MainComponent::showChannelMenu (int row, int slot)
+juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<double>& tempoChoices,
+                                           juce::PopupMenu* tempoOut, juce::PopupMenu* transposeOut)
 {
+    tempoChoices.clear();
     const auto& r = liveSet.rows[(size_t) row];
     const auto& s = r.slots[(size_t) slot];
     const bool hasFile = s.file != juce::File();
@@ -4344,7 +4370,6 @@ void MainComponent::showChannelMenu (int row, int slot)
     m.addItem (60, s.shape.isSet() ? juce::String ("Edit sample... (trimmed / shaped)") : juce::String ("Edit sample... (trim, fades, gain)"), hasFile);
 
     // Tempo: from a BPM in the file name, or from the loop's length as a whole number of bars.
-    std::vector<double> tempoChoices;
     juce::PopupMenu tempo;
     if (hasFile && ! s.oneShot)
     {
@@ -4372,6 +4397,8 @@ void MainComponent::showChannelMenu (int row, int slot)
         }
     }
     m.addSubMenu ("Set BPM from this loop", tempo, ! tempoChoices.empty());
+    if (tempoOut != nullptr)
+        *tempoOut = tempo;
     m.addItem (61, "Follow the tempo (stretch to the BPM)", hasFile && ! s.oneShot, followsTempo (s));
     // Transpose: to real keys when its key is known, else (and always, in a submenu) by semitones.
     juce::String keyFrom;
@@ -4455,6 +4482,8 @@ void MainComponent::showChannelMenu (int row, int slot)
     m.addSubMenu ("Transpose" + juce::String (s.semitones == 0 ? juce::String()
                                               : " (" + (key.valid() ? MusicKey::name (nowKey) + ", " : juce::String()) + signedSteps (s.semitones) + ")"),
                   transpose, hasFile);
+    if (transposeOut != nullptr)
+        *transposeOut = transpose;
     m.addSeparator();
     juce::PopupMenu chop;
     chop.addSectionHeader ("At its hits (drums)");
@@ -4490,7 +4519,140 @@ void MainComponent::showChannelMenu (int row, int slot)
     m.addItem (7, "Clear", hasFile);
     m.addItem (8, "Remove channel");
 
+    return m;
+}
+
+void MainComponent::showChannelMenu (int row, int slot)
+{
+    std::vector<double> tempoChoices;
+    auto m = channelMenu (row, slot, tempoChoices);
     m.showMenuAsync (juce::PopupMenu::Options(), [this, row, slot, tempoChoices] (int choice)
+    {
+        channelChoice (row, slot, choice, tempoChoices);
+    });
+}
+
+bool MainComponent::slotIndices (int slotId, int& row, int& slot) const
+{
+    for (size_t r = 0; r < liveSet.rows.size(); ++r)
+        for (size_t s = 0; s < liveSet.rows[r].slots.size(); ++s)
+            if (liveSet.rows[r].slots[s].id == slotId)
+            {
+                row = (int) r;
+                slot = (int) s;
+                return true;
+            }
+    return false;
+}
+
+ChannelPanel::State MainComponent::channelPanelState (int row, int slot)
+{
+    const auto& r = liveSet.rows[(size_t) row];
+    const auto& s = r.slots[(size_t) slot];
+    ChannelPanel::State st;
+    st.hasFile = s.file != juce::File();
+    st.title = st.hasFile ? (s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension()) : juce::String ("Empty channel");
+    st.oneShot = s.oneShot;
+    st.reverse = s.reverse;
+    st.follows = followsTempo (s);
+    st.shaped = s.shape.isSet();
+    st.playing = s.playing;
+    st.canUndoDub = s.undoClip != nullptr;
+    st.canChop = (int) liveSet.rows.size() < LiveSet::maxRows;
+    st.canMoveLeft = slot > 0;
+    st.canMoveRight = slot < (int) r.slots.size() - 1;
+    st.semitones = s.semitones;
+    for (int i = 0; i < (int) std::size (smoothOptions); ++i)
+        if (std::abs (s.smoothSeconds - smoothOptions[i]) < 0.01)
+            st.smoothIndex = i;
+    st.canSetBpm = st.hasFile && ! s.oneShot;
+
+    auto signedSteps = [] (int n) { return (n > 0 ? "+" : "") + juce::String (n); };
+    juce::String keyFrom;
+    const auto key = keyOf (r, s, &keyFrom);
+    st.keyText = key.valid() ? "in " + MusicKey::name (key) + " (" + keyFrom + ")" : juce::String ("key not set");
+    st.transposeText = s.semitones == 0 ? juce::String ("Original")
+                     : key.valid() ? MusicKey::name (MusicKey::transposed (key, s.semitones)) + " (" + signedSteps (s.semitones) + ")"
+                                   : signedSteps (s.semitones) + (std::abs (s.semitones) == 1 ? " semitone" : " semitones");
+    if (key.valid())
+    {
+        PadLayout playing;
+        const auto setKey = currentKey (playing) ? MusicKey::parse (playing.keyName()) : MusicKey::Key();
+        if (setKey.valid())
+        {
+            const int steps = MusicKey::offset (key.root, MusicKey::matchingRoot (key, setKey));
+            st.canMatch = true;
+            st.matchText = "Match the instruments (" + MusicKey::name (setKey) + "): "
+                         + MusicKey::name (MusicKey::transposed (key, steps)) + " (" + signedSteps (steps) + ")";
+        }
+    }
+    if (s.remixPreset >= 0 && s.remixOf.isNotEmpty())
+    {
+        st.again = true;
+        st.againText = juce::String ("Again: another take of ") + Remix::name (s.remixPreset);
+    }
+    return st;
+}
+
+void MainComponent::refreshChannelPanel()
+{
+    if (openChannelPanel == nullptr)
+        return;
+    int row = 0, slot = 0;
+    if (slotIndices (openChannelSlotId, row, slot))
+        openChannelPanel->setState (channelPanelState (row, slot));
+    else if (auto* box = openChannelPanel->findParentComponentOfClass<juce::CallOutBox>())
+        box->dismiss();   // its channel was removed
+}
+
+void MainComponent::showChannelPanel (int row, int slot)
+{
+    auto* card = rowViews[row]->getCard (slot);
+    if (card == nullptr)
+        return showChannelMenu (row, slot);
+
+    const auto& r = liveSet.rows[(size_t) row];
+    const int id = r.slots[(size_t) slot].id;
+    auto panel = std::make_unique<ChannelPanel> (channelPanelState (row, slot), Theme::rowColour (r.colour));
+    panel->onChoice = [this, id] (int choice)
+    {
+        int rw = 0, sl = 0;
+        if (! slotIndices (id, rw, sl))
+            return;
+        std::vector<double> tempoChoices;
+        channelChoice (rw, sl, choice, tempoChoices);
+        refreshChannelPanel();
+    };
+    panel->onMore = [this, id] (ChannelPanel::More which, juce::Component& from)
+    {
+        int rw = 0, sl = 0;
+        if (! slotIndices (id, rw, sl))
+            return;
+        std::vector<double> tempoChoices;
+        juce::PopupMenu tempo, transpose;
+        auto all = channelMenu (rw, sl, tempoChoices, &tempo, &transpose);
+        auto menu = which == ChannelPanel::More::tempo ? tempo : which == ChannelPanel::More::transpose ? transpose : all;
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&from), [this, id, tempoChoices] (int choice)
+        {
+            int r2 = 0, s2 = 0;
+            if (choice == 0 || ! slotIndices (id, r2, s2))
+                return;
+            // Choices that change the layout or open a dialog close the card first.
+            if (choice == 1 || choice == 2 || choice == 60 || (choice >= 5 && choice <= 8) || (choice >= 500 && choice <= 505))
+                if (openChannelPanel != nullptr)
+                    if (auto* box = openChannelPanel->findParentComponentOfClass<juce::CallOutBox>())
+                        box->dismiss();
+            channelChoice (r2, s2, choice, tempoChoices);
+            refreshChannelPanel();
+        });
+    };
+    openChannelPanel = panel.get();
+    openChannelSlotId = id;
+    juce::CallOutBox::launchAsynchronously (std::move (panel), card->getScreenBounds(), nullptr);
+}
+
+void MainComponent::channelChoice (int row, int slot, int choice, const std::vector<double>& tempoChoices)
+{
     {
         if (row >= (int) liveSet.rows.size() || slot >= (int) liveSet.rows[(size_t) row].slots.size())
             return;
@@ -4699,7 +4861,7 @@ void MainComponent::showChannelMenu (int row, int slot)
         }
 
         if (choice == 8) removeChannel (row, slot);
-    });
+    }
 }
 
 void MainComponent::removeChannel (int row, int slot)
@@ -6554,7 +6716,7 @@ void MainComponent::addRemix (int sourceId, int replaceId, int preset, const juc
     rebuildRows();
     pool.refreshUsage();
     saveSession();
-    infoMessage = juce::String ("Auto-chop: ") + Remix::name (preset) + " is next to the original - play it, or its menu > Auto-chop > Again for another take";
+    infoMessage = juce::String ("Auto-chop: ") + Remix::name (preset) + " is next to the original - play it, or right-click it > Again for another take";
     repaint();
 }
 
@@ -6796,7 +6958,7 @@ void MainComponent::dubPressed()
     auto [row, slot] = liveSet.findSlot (dubTargetId);
     if (slot == nullptr || ! slot->playing || slot->oneShot)
     {
-        errorMessage = "Play the loop you want to overdub (or choose \"Overdub on this loop\" from its menu)";
+        errorMessage = "Play the loop you want to overdub (or choose \"Overdub on this loop\" on its card)";
         return;
     }
 
@@ -9027,6 +9189,8 @@ void MainComponent::timerCallback()
 {
     updateRenderer();
     stepTempoGlide();
+    if (openChannelPanel != nullptr && ++channelPanelTicks % 15 == 0)
+        refreshChannelPanel();   // its playing / overdub state, and changes made from MIDI
     updateMidiLeds();   // sends only lights that changed (channels starting, groups muting)
     updateFireButtons();
     freezeHold.releaseSeconds = (float) fadeTimeSlider.getValue();

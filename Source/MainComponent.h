@@ -13,6 +13,7 @@
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
 #include "FxPanel.h"
+#include "ChannelPanel.h"
 #include "InputChannel.h"
 #include "BeatIndicator.h"
 #include "InputsView.h"
@@ -308,6 +309,17 @@ private:
     void removeRow (int row);
     void addChannel (int row);
     void showChannelMenu (int row, int slot);
+    // The channel's right-click: its card (ChannelPanel), whose buttons use the menu's numbers.
+    juce::PopupMenu channelMenu (int row, int slot, std::vector<double>& tempoChoices,
+                                 juce::PopupMenu* tempoOut = nullptr, juce::PopupMenu* transposeOut = nullptr);
+    void channelChoice (int row, int slot, int choice, const std::vector<double>& tempoChoices);
+    void showChannelPanel (int row, int slot);
+    ChannelPanel::State channelPanelState (int row, int slot);
+    void refreshChannelPanel();
+    bool slotIndices (int slotId, int& row, int& slot) const;
+    juce::Component::SafePointer<ChannelPanel> openChannelPanel;   // the channel card showing, if any
+    int openChannelSlotId = -1;
+    int channelPanelTicks = 0;
     void showSampleEditor (int row, int slot);
     void applySampleShape (int slotId, const SampleShape& shape);
     void removeChannel (int row, int slot);

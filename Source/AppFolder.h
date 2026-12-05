@@ -11,6 +11,8 @@ namespace AppFolder
     inline juce::File& overridden()   { static juce::File f; return f; }
     // Development, with --settings-folder: "--dev-chop" chops the opened set's first channel.
     inline bool& devChop()            { static bool b = false; return b; }
+    // "--dev-card N" opens channel N's card (the first group's), for screenshots.
+    inline int& devCard()             { static int n = -1; return n; }
 
     inline juce::String name()
     {

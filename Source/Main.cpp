@@ -40,9 +40,11 @@ public:
             AppFolder::overridden() = juce::File (path);
             AppFolder::overridden().createDirectory();
             AppFolder::devChop() = rest.contains ("--dev-chop");
+            if (rest.contains ("--dev-card"))
+                AppFolder::devCard() = rest.fromFirstOccurrenceOf ("--dev-card", false, false).trim().getIntValue();
             // Anything after the folder (a set to open) still counts.
             commandLine = (rest.startsWithChar ('"') ? rest.substring (1).fromFirstOccurrenceOf ("\"", false, false)
-                                                     : rest.fromFirstOccurrenceOf (" ", false, false)).replace ("--dev-chop", "").trim();
+                                                     : rest.fromFirstOccurrenceOf (" ", false, false)).replace ("--dev-chop", "").upToFirstOccurrenceOf ("--dev-card", false, false).trim();
         }
 
         // Offline effects checks for development; writes a report and quits.

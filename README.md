@@ -98,7 +98,10 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   mute or unmute that strip.
 - **Channels** each hold one sample with its own volume. Drag samples from the panel (or straight from Explorer) onto
   a channel, or onto a group to fill its empty channels. **+** at the end of a group adds a channel. Right-click a channel's
-  name (or click its ... button) to load, rename, switch between Loop and Play once, move, clear or remove it.
+  name (or click its ... button) to open its **card**: everything for that channel in tiles - Sample, Playback, Tempo
+  and key, Make something new (Chop to pads, Auto-chop, Overdub) and Channel (move, clear, remove). Buttons that are lit
+  show how it's set, and the card stays open, so you can make several changes in a row; Esc or a click outside closes
+  it. **Everything as a menu...** on the card shows the same options as one menu.
 - **Drag a channel** (by its name or background) to reorder it within its group or move it to another group; a line in
   the group's colour shows where it will land. A playing loop keeps playing when reordered; moved to another group, it
   fades out and back in there.
@@ -117,7 +120,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   **after** its effects, so pulling it down turns the reverb and delay tails down too.
 - **Safety net:** if an effect ever produces something out of control (an invalid or hugely over-full-scale signal),
   Airloom empties that effect at once instead of letting it ring, shows a message and notes it in the crash log.
-- **Edit sample:** a channel's menu > **Edit sample...** shows its waveform. Drag the bars at either edge to **trim** the
+- **Edit sample:** a channel's card > **Edit sample...** shows its waveform. Drag the bars at either edge to **trim** the
   start and end (cuts land where the sound crosses zero, so they don't click; for loops, **Snap to beats** keeps the
   length a whole number of beats at the set's BPM), and the dots at the top to **fade** in and out. **Gain** and
   **Normalise** (loudest moment to just under full scale) set its level before the fader; **Reset** goes back to the
@@ -128,7 +131,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   5 ms across, where the wave itself shows; **+** / **-**, **WHOLE** (or double-click), and **START** / **END** to jump
   close in on a trim handle. Shift + wheel, or dragging the waveform, scrolls. The exact start and end times are at the
   top; the arrow keys move the last handle you touched by 1 ms (10 ms with Shift).
-- **Reverse:** a channel's menu > **Play reversed** flips the sample (it crossfades over if playing). The channel
+- **Reverse:** a channel's card > **Play reversed** flips the sample (it crossfades over if playing). The channel
   shows `REV`. Works with smooth loop points and overdubs; recorded files stay forwards on disk.
 - **Samples that aren't cut as loops:** right-click the channel name > **Smooth loop point** and pick a blend time
   (0.5-8 s). The end of the sample is blended into its start so it repeats without a jump; the channel shows `~`.
@@ -678,7 +681,7 @@ Loops you record follow the tempo: change the BPM (type it, TAP, Link, MIDI cloc
 the same bars at the new tempo, at the same pitch, carrying on from where it was. The stretched copy is made in the
 background a moment after the tempo settles, so playing it costs no more than any other loop.
 
-- **Samples** keep their own tempo until you choose **Follow the tempo** in a channel's menu: its length in bars comes
+- **Samples** keep their own tempo until you choose **Follow the tempo** on a channel's card: its length in bars comes
   from a BPM in its file name, or else the nearest whole number of bars at the current tempo. Choose it again to
   turn it off. One-shots always play as they are.
 - **Overdubbing** a stretched loop makes the stretched version its audio first, so what you play lines up with what
@@ -688,7 +691,7 @@ background a moment after the tempo settles, so playing it costs no more than an
 
 ## Transposing loops and samples
 
-**Transpose** in a channel's menu moves a loop or one-shot up to an octave up or down, a semitone at a time, keeping its
+**Transpose** on a channel's card moves a loop or one-shot up to an octave up or down, a semitone at a time, keeping its
 length (and its place in time, if it's playing). Like tempo stretching, the transposed copy is made in the background,
 and it works together with Follow the tempo. Overdubbing a transposed loop makes the transposed version its audio.
 
@@ -703,7 +706,7 @@ and it works together with Follow the tempo. Overdubbing a transposed loop makes
 
 ## Chop to pads
 
-**Chop to pads** in a channel's menu cuts its loop or sample into pieces you play from pads, in any order - the way
+**Chop to pads** on a channel's card cuts its loop or sample into pieces you play from pads, in any order - the way
 breakbeats are flipped. A new group appears, **Chops: (its name)**, with one play-once channel per chop; the loop
 itself is left as it was. Each chop is the same sample trimmed (nothing new is saved), and plays transposed and
 reversed if the loop is.
