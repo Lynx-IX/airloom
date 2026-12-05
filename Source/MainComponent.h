@@ -7,6 +7,7 @@
 #include "VisualsFeed.h"
 #include "FreeInstruments.h"
 #include "MusicKey.h"
+#include "Chopper.h"
 #include "CueMix.h"
 #include <JuceHeader.h>
 #include "ChannelStrip.h"
@@ -446,6 +447,12 @@ private:
     static bool followsTempo (const Slot& s)   { return s.beats > 0.0 && ! s.oneShot; }
     static bool playsProcessed (const Slot& s)   { return followsTempo (s) || s.semitones != 0; }   // stretched or transposed
     void setTranspose (Slot& slot, int semitones);
+    // Chop to pads: a new group of one-shots, each a piece of this channel's sample - cut at its
+    // hits (drums), or into equal parts - that cut each other off, ready for a controller's pads.
+    void chopToPads (int row, int slot, bool atHits, int count);
+    void addChops (int sourceId, const std::vector<Chopper::Chop>& chops, double sampleRate, int regionLength, bool atHits);
+    void assignChopPads (int row);   // the next pad pressed is the first chop; the rest follow it
+    juce::String chopPadsRow;        // uid of the group waiting for its first pad
     // A channel's key as recorded: the one set in its menu, else read from its name, its file's or its group's.
     MusicKey::Key keyOf (const Row& row, const Slot& slot, juce::String* from = nullptr) const;
     void withPlayable (const Slot& slot, LoopClipPtr base, std::function<void (LoopClipPtr)> then);

@@ -2302,7 +2302,15 @@ void MainComponent::openFromCommandLine (const juce::String& commandLine)
     const juce::File file (commandLine.trim().unquoted());
     if (commandLine.trim().isNotEmpty() && juce::File::isAbsolutePath (commandLine.trim().unquoted()) && file.existsAsFile()
         && (LiveSet::isSetFile (file) || LiveSet::isPackFile (file)))
+    {
         openSetFile (file);
+        if (AppFolder::devChop() && ! liveSet.rows.empty() && ! liveSet.rows.front().slots.empty())
+            juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (auto* self = safe.getComponent())
+                    self->chopToPads (0, 0, true, 16);
+            });
+    }
 }
 
 int MainComponent::countMissing() const
@@ -4214,6 +4222,8 @@ void MainComponent::showRowMenu (int row)
     m.addItem (1, "Rename...");
     m.addItem (2, "Add a channel");
     m.addItem (3, "New channels play once", true, r.newSlotsOneShot);
+    m.addItem (20, "One-shots cut each other off (like a drum machine)", true, r.choke);
+    m.addItem (21, "Assign to pads... (press the first pad)", ! r.slots.empty());
 
     juce::PopupMenu colours;
     for (int c = 0; c < Theme::numRowColours; ++c)
@@ -4244,6 +4254,13 @@ void MainComponent::showRowMenu (int row)
             });
 
         if (choice == 2) addChannel (row);
+        if (choice == 20)
+        {
+            rw.choke = ! rw.choke;
+            infoMessage = rw.name + (rw.choke ? ": each one-shot now cuts off the one before" : ": one-shots now ring over each other");
+            saveSession();
+        }
+        if (choice == 21) assignChopPads (row);
         if (choice == 7) showInsertMenu ("grp." + rw.uid, *rowViews[row]);
         if (choice == 8) toggleCollapsed (row);
         if (choice == 9 || choice == 10) setAllCollapsed (choice == 9);
@@ -4436,6 +4453,14 @@ void MainComponent::showChannelMenu (int row, int slot)
                                               : " (" + (key.valid() ? MusicKey::name (nowKey) + ", " : juce::String()) + signedSteps (s.semitones) + ")"),
                   transpose, hasFile);
     m.addSeparator();
+    juce::PopupMenu chop;
+    chop.addSectionHeader ("At its hits (drums)");
+    chop.addItem (500, "Up to 16 chops");
+    chop.addItem (501, "Up to 32 chops");
+    chop.addSectionHeader ("Into equal parts (anything)");
+    for (int k = 0; k < 4; ++k)
+        chop.addItem (502 + k, juce::String (4 << k) + " parts");
+    m.addSubMenu ("Chop to pads", chop, hasFile && (int) liveSet.rows.size() < LiveSet::maxRows);
     m.addItem (40, "Overdub on this loop", hasFile && ! s.oneShot && s.playing);
     m.addItem (41, "Undo last overdub", s.undoClip != nullptr);
     m.addSeparator();
@@ -4561,6 +4586,12 @@ void MainComponent::showChannelMenu (int row, int slot)
             if (sl.id == overdubSlotId)
                 stopOverdubbing();
             setTranspose (sl, choice - 312);
+            return;
+        }
+
+        if (choice >= 500 && choice <= 505)
+        {
+            chopToPads (row, slot, choice <= 501, choice == 500 ? 16 : choice == 501 ? 32 : 4 << (choice - 502));
             return;
         }
 
@@ -6278,6 +6309,110 @@ void MainComponent::retempoPlaying()
         }
 }
 
+void MainComponent::chopToPads (int row, int slot, bool atHits, int count)
+{
+    if ((int) liveSet.rows.size() >= LiveSet::maxRows || freeEngine() < 0)
+    {
+        errorMessage = "Up to " + juce::String (LiveSet::maxRows) + " groups - remove one to chop this";
+        repaint();
+        return;
+    }
+    const auto& s = liveSet.rows[(size_t) row].slots[(size_t) slot];
+    infoMessage = "Chopping " + (s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension()) + "...";
+    repaint();
+
+    // The sample as the channel plays it (reversed, if it is), within its trim.
+    juce::Component::SafePointer<MainComponent> safe (this);
+    loader.addJob ([safe, formats = &formatManager, file = s.file, reversed = s.reverse, shape = s.shape, id = s.id, atHits, count]
+    {
+        juce::String error;
+        auto clip = loadLoopClip (file, *formats, error);
+        if (clip != nullptr && reversed)
+            clip = makeReversed (*clip);
+        std::vector<Chopper::Chop> chops;
+        int from = 0, to = 0;
+        double sr = 44100.0;
+        if (clip != nullptr)
+        {
+            sr = clip->sampleRate;
+            const int length = clip->data.getNumSamples();
+            from = juce::jlimit (0, length, (int) std::llround (shape.start * sr));
+            to = shape.end > 0.0 ? juce::jlimit (from, length, (int) std::llround (shape.end * sr)) : length;
+            chops = atHits ? Chopper::byHits (clip->data, sr, from, to, count)
+                           : Chopper::byParts (clip->data, sr, from, to, count);
+        }
+        juce::MessageManager::callAsync ([safe, id, chops, sr, region = to - from, atHits, error]
+        {
+            auto* self = safe.getComponent();
+            if (self == nullptr)
+                return;
+            if (chops.empty())
+            {
+                self->infoMessage.clear();
+                self->errorMessage = error.isNotEmpty() ? error : juce::String ("Couldn't chop it - it's too short, or too quiet to find hits in");
+                self->repaint();
+                return;
+            }
+            self->addChops (id, chops, sr, region, atHits);
+        });
+    });
+}
+
+void MainComponent::addChops (int sourceId, const std::vector<Chopper::Chop>& chops, double sampleRate, int regionLength, bool atHits)
+{
+    auto [sourceRow, source] = liveSet.findSlot (sourceId);
+    const int engine = freeEngine();
+    if (source == nullptr || engine < 0 || (int) liveSet.rows.size() >= LiveSet::maxRows)
+        return;
+    juce::ignoreUnused (regionLength);
+
+    const auto name = source->label.isNotEmpty() ? source->label : source->file.getFileNameWithoutExtension();
+    auto r = LiveSet::makeRow ("Chops: " + name, true, 0);
+    r.engine = engine;
+    r.colour = freshColour();
+    r.choke = true;
+    r.columns = (int) chops.size() > 8 ? 8 : 0;
+    for (size_t i = 0; i < chops.size(); ++i)
+    {
+        const auto& c = chops[i];
+        LiveSet::Slot s;
+        s.file = source->file;
+        s.oneShot = true;
+        s.reverse = source->reverse;
+        s.volumeDb = source->volumeDb;
+        s.semitones = source->semitones;
+        s.keyRoot = source->keyRoot;
+        s.keyMinor = source->keyMinor;
+        s.label = juce::String ((int) i + 1) + " " + (atHits ? Chopper::kindName (c.kind) : "Part");
+        const double length = (c.end - c.start) / sampleRate;
+        s.shape.start = c.start / sampleRate;
+        s.shape.end = c.end / sampleRate;
+        s.shape.fadeIn = 0.001;                                // no click as it starts
+        s.shape.fadeOut = juce::jmin (0.006, length * 0.25);    // nor as it ends
+        s.shape.gainDb = source->shape.gainDb;
+        r.slots.push_back (std::move (s));
+    }
+    liveSet.rows.push_back (std::move (r));
+    rebuildRows();
+    saveSession();
+
+    // Ready straight away: each chop loaded (and transposed, if the loop is) before it's played.
+    for (auto& s : liveSet.rows.back().slots)
+        withPlayableClip (s, [] (LoopClipPtr) {});
+
+    infoMessage = juce::String ((int) chops.size()) + " chops of " + name
+                + " - click them, or right-click the group > Assign to pads and press the first pad";
+    repaint();
+}
+
+void MainComponent::assignChopPads (int row)
+{
+    chopPadsRow = liveSet.rows[(size_t) row].uid;
+    infoMessage = "Press the pad (or key) for the first of " + liveSet.rows[(size_t) row].name
+                + " - the rest go on the pads after it. Esc cancels.";
+    repaint();
+}
+
 MusicKey::Key MainComponent::keyOf (const Row& row, const Slot& slot, juce::String* from) const
 {
     auto said = [from] (const char* how) { if (from != nullptr) *from = how; };
@@ -7194,6 +7329,8 @@ void MainComponent::playPressed (int row, int slot)
             if (clip == nullptr || sl == nullptr)
                 return;
 
+            if (rw->choke)
+                engineFor (*rw).chokeShots (0.008);
             engineFor (*rw).triggerShot (id, clip, dbToGain (sl->volumeDb));
             sl->flashUntil = juce::Time::getMillisecondCounter()
                            + (juce::uint32) (1000.0 * clip->data.getNumSamples() / clip->sampleRate);
@@ -7672,8 +7809,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key == juce::KeyPress::escapeKey)
     {
-        if (learnTarget.isNotEmpty())
+        if (learnTarget.isNotEmpty() || chopPadsRow.isNotEmpty())
+        {
             learnTarget.clear();
+            chopPadsRow.clear();
+            infoMessage.clear();
+        }
         else
             stopAll (1.5);   // panic: quick fade, not a hard cut
 
@@ -8150,6 +8291,25 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
             repaint();
             return;
         }
+    }
+
+    if (chopPadsRow.isNotEmpty() && m.isNoteOn() && pressed)
+    {
+        const auto uid = std::exchange (chopPadsRow, juce::String());
+        const auto it = std::find_if (liveSet.rows.begin(), liveSet.rows.end(), [&uid] (const Row& row) { return row.uid == uid; });
+        if (it != liveSet.rows.end())
+        {
+            // One note after another (on a Fire: along a row of pads, then on to the next row).
+            int assigned = 0;
+            for (size_t i = 0; i < it->slots.size() && m.getNoteNumber() + (int) i < 128; ++i, ++assigned)
+                midiMap.bind ("ch." + it->slots[i].uid + ".play",
+                              MidiBinding { device, true, m.getNoteNumber() + (int) i, m.getChannel() });
+            saveMidiMap();
+            infoMessage = it->name + ": " + juce::String (assigned) + " chops on the pads from "
+                        + juce::MidiMessage::getMidiNoteName (m.getNoteNumber(), true, true, 3) + " on " + device;
+            repaint();
+        }
+        return;
     }
 
     if (learnTarget.isNotEmpty())

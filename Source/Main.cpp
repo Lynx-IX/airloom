@@ -3,6 +3,7 @@
 #include "PresetProbe.h"
 #include "MainComponent.h"
 #include "FreeInstruments.h"
+#include "Chopper.h"
 #include "Theme.h"
 #include "CrashLog.h"   // last: it brings in windows.h
 #include "TitleBar.h"
@@ -21,6 +22,7 @@ public:
                                                                       || getCommandLineParameters().contains ("--crash-test")
                                                                       || getCommandLineParameters().contains ("--link-test")
                                                                       || getCommandLineParameters().contains ("--free-instruments-test")
+                                                                      || getCommandLineParameters().contains ("--chop-test")
                                                                       || getCommandLineParameters().contains ("--settings-folder"); }
 
     void initialise (const juce::String& commandLineIn) override
@@ -34,7 +36,10 @@ public:
                                                         : rest.upToFirstOccurrenceOf (" ", false, false);
             AppFolder::overridden() = juce::File (path);
             AppFolder::overridden().createDirectory();
-            commandLine = {};
+            AppFolder::devChop() = rest.contains ("--dev-chop");
+            // Anything after the folder (a set to open) still counts.
+            commandLine = (rest.startsWithChar ('"') ? rest.substring (1).fromFirstOccurrenceOf ("\"", false, false)
+                                                     : rest.fromFirstOccurrenceOf (" ", false, false)).replace ("--dev-chop", "").trim();
         }
 
         // Offline effects checks for development; writes a report and quits.
@@ -87,6 +92,29 @@ public:
 
         // Development: finds each free instrument's installer on GitHub (nothing is downloaded) and
         // draws the Free instruments window; writes a report and a picture beside it, and quits.
+        // Development: where Chop to pads would cut a sample ("--chop-test <sample>|<report>"), and quits.
+        if (commandLine.contains ("--chop-test"))
+        {
+            const auto args = commandLine.fromFirstOccurrenceOf ("--chop-test", false, false).trim().unquoted();
+            const juce::File sample (args.upToFirstOccurrenceOf ("|", false, false)), report (args.fromFirstOccurrenceOf ("|", false, false));
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::String error, result;
+            if (auto clip = loadLoopClip (sample, formats, error))
+            {
+                const double sr = clip->sampleRate;
+                result << sample.getFileName() << ": " << juce::String (clip->data.getNumSamples() / sr, 3) << " s" << juce::newLine;
+                for (const auto& c : Chopper::byHits (clip->data, sr, 0, clip->data.getNumSamples(), 32))
+                    result << juce::String (c.start / sr, 3) << " s  " << Chopper::kindName (c.kind)
+                           << "  (" << juce::String ((c.end - c.start) / sr, 3) << " s, strength " << juce::String (c.strength, 1) << ", new lows/mids/highs " << juce::String (c.rise[0], 2) << "/" << juce::String (c.rise[1], 2) << "/" << juce::String (c.rise[2], 2) << ")" << juce::newLine;
+            }
+            else
+                result << "FAILED " << error;
+            report.replaceWithText (result);
+            quit();
+            return;
+        }
+
         if (commandLine.contains ("--free-instruments-test"))
         {
             const juce::File report (commandLine.fromFirstOccurrenceOf ("--free-instruments-test", false, false).trim().unquoted());

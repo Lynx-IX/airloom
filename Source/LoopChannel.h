@@ -41,6 +41,7 @@ public:
     Cue cueFor (int owner) const;
 
     void triggerShot (int owner, LoopClipPtr clip, float gain);
+    void chokeShots (double seconds);   // fades out every one-shot still sounding
 
     // Changes the volume of everything the owner is playing. A channel with its own effects
     // gets it after them (like a mixer fader), so it turns the reverb and delay tails down too.

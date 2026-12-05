@@ -422,6 +422,8 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         re->setAttribute ("name", r.name);
         re->setAttribute ("colour", r.colour);
         re->setAttribute ("newSlotsOneShot", r.newSlotsOneShot);
+        if (r.choke)
+            re->setAttribute ("choke", true);
         re->setAttribute ("fader", r.faderDb);
         re->setAttribute ("mute", r.muted);
         re->setAttribute ("columns", r.columns);
@@ -684,6 +686,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         r.name = re->getStringAttribute ("name", "Row");
         r.colour = re->getIntAttribute ("colour", (int) rows.size());
         r.newSlotsOneShot = re->getBoolAttribute ("newSlotsOneShot");
+        r.choke = re->getBoolAttribute ("choke");
         r.faderDb = re->getDoubleAttribute ("fader", 0.0);
         r.muted = re->getBoolAttribute ("mute");
         r.columns = juce::jmax (0, re->getIntAttribute ("columns", 0));

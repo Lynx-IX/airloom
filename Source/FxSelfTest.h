@@ -30,6 +30,7 @@
 #include "TimeStretch.h"
 #include "VisualsFeed.h"
 #include "FreeInstruments.h"
+#include "Chopper.h"
 #include "MusicKey.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
@@ -2837,6 +2838,57 @@ namespace FxSelfTest
                             && MusicKey::matchingRoot ({ 0, false }, { 9, true }) == 0      // C major sits with A minor as it is
                             && MusicKey::matchingRoot ({ 9, true }, { 7, false }) == 4;     // A minor with G major: E minor
             check (names && moves, "Keys are read from names (Bb major, Ebm, F# min) but not from words like Bass, and transposing takes the nearest way");
+        }
+
+        // ---- Chop to pads: cut at each hit, named by what it is ----
+        {
+            const double sr = 44100.0;
+            const int step = (int) (0.25 * sr);   // eighth notes at 120 BPM
+            juce::AudioBuffer<float> bar (2, step * 8);
+            bar.clear();
+            juce::Random noise (7);
+            const Chopper::Kind pattern[8] = { Chopper::Kind::kick, Chopper::Kind::hat, Chopper::Kind::snare, Chopper::Kind::hat,
+                                               Chopper::Kind::kick, Chopper::Kind::hat, Chopper::Kind::snare, Chopper::Kind::hat };
+            float hp = 0.0f;
+            for (int n = 0; n < 8; ++n)
+                for (int i = 0; i < step; ++i)
+                {
+                    const double t = i / sr;
+                    float x = 0.0f;
+                    if (pattern[n] == Chopper::Kind::kick)
+                        x = (float) (0.9 * std::sin (2.0 * juce::MathConstants<double>::pi * (55.0 + 60.0 * std::exp (-t * 40.0)) * t) * std::exp (-t * 9.0));
+                    else if (pattern[n] == Chopper::Kind::snare)
+                        x = (float) ((0.6 * (noise.nextFloat() * 2.0f - 1.0f) + 0.4 * std::sin (2.0 * juce::MathConstants<double>::pi * 190.0 * t)) * std::exp (-t * 18.0));
+                    else
+                    {
+                        const float w = noise.nextFloat() * 2.0f - 1.0f;
+                        hp = 0.6f * hp + 0.4f * w;   // a crude high-pass: what's left of white noise minus its smoothed self
+                        x = (float) (0.4 * (w - hp) * std::exp (-t * 60.0));
+                    }
+                    for (int c = 0; c < 2; ++c)
+                        bar.setSample (c, n * step + i, x);
+                }
+            const auto chops = Chopper::byHits (bar, sr, 0, bar.getNumSamples(), 16);
+            bool placed = chops.size() == 8, named = placed;
+            for (size_t i = 0; placed && i < chops.size(); ++i)
+            {
+                const int hit = (int) i * step;
+                placed = chops[i].start <= hit && chops[i].start >= hit - (int) (0.015 * sr)
+                      && (i + 1 == chops.size() ? chops[i].end == bar.getNumSamples() : chops[i].end == chops[i + 1].start);
+                named = named && chops[i].kind == pattern[i];
+            }
+            juce::String found;
+            for (const auto& c : chops)
+                found << Chopper::kindName (c.kind) << "@" << juce::String (c.start / sr, 3) << " ";
+            check (placed, "Chop to pads cuts a drum bar at each of its 8 hits, just before each (found: " + found.trim() + ")");
+            check (named, "Chop to pads names the chops kick, hat, snare, hat... (found: " + found.trim() + ")");
+            const auto parts = Chopper::byParts (bar, sr, 0, bar.getNumSamples(), 16);
+            check (parts.size() == 16 && parts.front().start == 0 && parts.back().end == bar.getNumSamples()
+                       && std::abs (parts[1].start - step / 2) <= 1,
+                   "Chop to pads cuts into equal parts");
+            juce::AudioBuffer<float> quiet (1, (int) sr);
+            quiet.clear();
+            check (Chopper::byHits (quiet, sr, 0, quiet.getNumSamples(), 16).size() <= 1, "Silence has no hits to chop at");
         }
 
         // ---- Free instruments: the right installers, from their own pages only ----

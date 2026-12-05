@@ -69,6 +69,7 @@ struct LiveSet
         juce::String name;
         int colour = 0;                // index into Theme::rowColours
         bool newSlotsOneShot = false;  // what channels added to this row default to
+        bool choke = false;            // a one-shot cuts off the one before it (chops, like a drum machine)
         double faderDb = 0.0;
         bool muted = false;
         int columns = 0;               // grid width in channels; 0 = automatic (one line)

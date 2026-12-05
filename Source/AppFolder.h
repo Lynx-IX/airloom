@@ -9,6 +9,8 @@ namespace AppFolder
 {
     // Set by --settings-folder <folder> (for trying Airloom as a new install): used instead.
     inline juce::File& overridden()   { static juce::File f; return f; }
+    // Development, with --settings-folder: "--dev-chop" chops the opened set's first channel.
+    inline bool& devChop()            { static bool b = false; return b; }
 
     inline juce::String name()
     {

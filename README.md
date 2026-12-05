@@ -701,6 +701,24 @@ and it works together with Follow the tempo. Overdubbing a transposed loop makes
 - **Smooth changes:** a playing loop blends from its old key into the new one, over a bar unless you choose otherwise in
   *Transpose > Key changes blend over* (at once, 1 or 2 beats, 1, 2, 4 or 8 bars; for the whole set, saved with it).
 
+## Chop to pads
+
+**Chop to pads** in a channel's menu cuts its loop or sample into pieces you play from pads, in any order - the way
+breakbeats are flipped. A new group appears, **Chops: (its name)**, with one play-once channel per chop; the loop
+itself is left as it was. Each chop is the same sample trimmed (nothing new is saved), and plays transposed and
+reversed if the loop is.
+- **At its hits (drums)**: cut just before each hit, up to 16 or 32 chops (the sharpest hits, if there are more).
+  Each is named by what it seems to be - Kick, Snare, Hat, or Hit - judged by what's new at the hit (lows for a kick,
+  mids for a snare, highs for a hat), so a bass under the loop doesn't fool it. It's a good guess, not a promise.
+- **Into equal parts (anything)**: 4, 8, 16 or 32 equal pieces - for vocals, melodies and pads, or a drum loop you
+  want cut on the grid.
+- Chops **cut each other off**, like a drum machine: a new one silences the one before. Untick *One-shots cut each other
+  off* in the group's menu to let them ring over each other.
+- **Pads:** the group's menu > **Assign to pads**, then press the pad (or key) for the first chop: the rest go on the
+  pads after it, one note each (on a Fire, along a row of pads, then the next row). Esc cancels. Each chop's own
+  menu can still learn a different pad.
+- Trim or nudge a chop with its **Edit sample**; rename it like any channel.
+
 ## Sync with other apps (Ableton Link)
 
 **Settings > Sync > Ableton Link** joins a Link session on the same network (wired or Wi-Fi): Ableton Live, Bitwig,

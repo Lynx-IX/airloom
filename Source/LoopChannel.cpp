@@ -232,6 +232,13 @@ void LoopChannel::triggerShot (int owner, LoopClipPtr clip, float voiceGain)
     p.fadeTo (1.0f, 0.0);
 }
 
+void LoopChannel::chokeShots (double seconds)
+{
+    for (auto& p : shots)
+        if (p.isAudible() && p.getFadeTarget() > 0.0f)
+            p.fadeTo (0.0f, seconds);
+}
+
 void LoopChannel::setOwnerGain (int owner, float voiceGain)
 {
     ownerVolume[owner] = voiceGain;
