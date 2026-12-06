@@ -4601,7 +4601,23 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
     chop.addItem (501, "Up to 32 chops");
     chop.addSectionHeader ("Into equal parts (anything)");
     for (int k = 0; k < 4; ++k)
-        chop.addItem (502 + k, juce::String (4 << k) + " parts");
+    {
+        // How long each part is, when the loop's length in beats is known: 4 parts of an
+        // 8-bar loop are 2 bars each, which sounds like the whole loop on a pad.
+        juce::String each;
+        if (s.beats > 0.0)
+        {
+            const double beats = s.beats / (4 << k);
+            const double bars = beats / juce::jmax (1, bpb);
+            auto amount = [] (double v, const char* one, const char* many)
+            {
+                return v == 0.5 ? juce::String ("half a ") + one
+                                : (v == std::floor (v) ? juce::String ((int) v) : juce::String (v, 2)) + " " + (v == 1.0 ? one : many);
+            };
+            each = "  (" + (bars >= 1.0 && bars == std::floor (bars) ? amount (bars, "bar", "bars") : amount (beats, "beat", "beats")) + " each)";
+        }
+        chop.addItem (502 + k, juce::String (4 << k) + " parts" + each);
+    }
     m.addSubMenu ("Chop to pads", chop, hasFile && (int) liveSet.rows.size() < LiveSet::maxRows);
     if (chopOut != nullptr)
         *chopOut = chop;

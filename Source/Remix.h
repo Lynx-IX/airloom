@@ -94,7 +94,7 @@ namespace Remix
             int bpb() const          { return src.beatsPerBar; }
             int bars() const         { return src.bars(); }
 
-            // A chop of this kind (a random one of them); if the loop has none, the one most like it.
+            // A chop of this kind (a random one of its strongest); if the loop has none, the one most like it.
             int pick (Chopper::Kind kind)
             {
                 std::vector<int> of;
@@ -102,7 +102,15 @@ namespace Remix
                     if (src.hits[(size_t) i].kind == kind)
                         of.push_back (i);
                 if (! of.empty())
+                {
+                    // A busy loop has many faint hits (shaker ticks, ghost notes) that only guess at a
+                    // kind: a "kick" picked from those is a tick. Kicks and snares come from the
+                    // strongest third; hats from the strongest two thirds.
+                    std::sort (of.begin(), of.end(), [this] (int a, int c) { return src.hits[(size_t) a].strength > src.hits[(size_t) c].strength; });
+                    const size_t keep = (size_t) juce::jmax (1, (int) std::ceil (of.size() * (kind == Chopper::Kind::hat ? 2.0 : 1.0) / 3.0));
+                    of.resize (juce::jmin (of.size(), juce::jmax (keep, (size_t) juce::jmin (2, (int) of.size()))));
                     return of[(size_t) rnd.nextInt ((int) of.size())];
+                }
                 if (src.hits.empty())
                     return -1;
                 const int band = kind == Chopper::Kind::kick ? 0 : kind == Chopper::Kind::hat ? 2 : 1;
@@ -299,7 +307,7 @@ namespace Remix
                     juce::ignoreUnused (bar);
                     if (s % 4 == 0)   b.chop ((s / 4) % 2 == 0 ? b.kick() : b.snare(), beat);
                     if (s % 4 == 2)   b.chop (b.kick(), beat, 0.0, -4.0f);
-                    b.chop (b.hat(), beat, 0.25, s % 2 == 0 ? -4.0f : -9.0f, hats);
+                    b.chop (b.hat(), beat, 0.25, s % 2 == 0 ? -6.0f : -14.0f, hats);
                 });
                 break;
             }
@@ -550,9 +558,11 @@ namespace Remix
                 continue;
 
             float gain = juce::Decibels::decibelsToGain (e.gainDb);
+            // Hats are only ever brought down: raised to the kick and snare's level, a quiet hat or
+            // shaker played every 16th drowned out the kicks and snares.
             if (e.level && usual > 0.0f)
                 if (const float own = hitPeak (e.start, e.end); own > 1.0e-4f)
-                    gain *= juce::jlimit (0.5f, 4.0f, usual / own);   // up to 12 dB up, 6 down
+                    gain *= juce::jlimit (0.5f, e.lane == detail::hats ? 1.0f : 4.0f, usual / own);   // up to 12 dB up, 6 down
             double phase = 0.0;
             for (int k = 0; k < playLength; ++k)
             {
