@@ -2971,6 +2971,19 @@ namespace FxSelfTest
                 found << Chopper::kindName (c.kind) << "@" << juce::String (c.start / sr, 3) << " ";
             check (placed, "Chop to pads cuts a drum bar at each of its 8 hits, just before each (found: " + found.trim() + ")");
             check (named, "Chop to pads names the chops kick, hat, snare, hat... (found: " + found.trim() + ")");
+            // The pads' kit: one kick, snare and hat (the repeats sound the same), each one hit only.
+            const auto kit = Chopper::singleHits (bar, sr, 0, bar.getNumSamples(), 16);
+            bool single = ! kit.empty();
+            std::array<int, 4> kinds { 0, 0, 0, 0 };
+            juce::String kitFound;
+            for (const auto& c : kit)
+            {
+                ++kinds[(size_t) c.kind];
+                single = single && c.end - c.start <= 2 * step && c.end - c.start >= (int) (0.04 * sr);
+                kitFound << Chopper::kindName (c.kind) << "@" << juce::String (c.start / sr, 3) << "+" << juce::String ((c.end - c.start) / sr, 3) << " ";
+            }
+            check (single && kinds[0] >= 1 && kinds[1] >= 1 && kinds[2] >= 1 && kit.size() <= 6 && kit.front().kind == Chopper::Kind::kick,
+                   "Chop to pads makes a kit of single hits (a quiet hat may ring in a kick, the next kick or snare never does): kick first, a snare and a hat, no copies (found: " + kitFound.trim() + ")");
             const auto parts = Chopper::byParts (bar, sr, 0, bar.getNumSamples(), 16);
             check (parts.size() == 16 && parts.front().start == 0 && parts.back().end == bar.getNumSamples()
                        && std::abs (parts[1].start - step / 2) <= 1,

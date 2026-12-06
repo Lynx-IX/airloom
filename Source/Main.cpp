@@ -113,6 +113,35 @@ public:
                 for (const auto& c : Chopper::byHits (clip->data, sr, 0, clip->data.getNumSamples(), 32))
                     result << juce::String (c.start / sr, 3) << " s  " << Chopper::kindName (c.kind)
                            << "  (" << juce::String ((c.end - c.start) / sr, 3) << " s, strength " << juce::String (c.strength, 1) << ", new lows/mids/highs " << juce::String (c.rise[0], 2) << "/" << juce::String (c.rise[1], 2) << "/" << juce::String (c.rise[2], 2) << ")" << juce::newLine;
+
+                // The kit Chop to pads makes, and how it sounds: the hits one after another (<report>.wav).
+                const auto kit = Chopper::singleHits (clip->data, sr, 0, clip->data.getNumSamples(), 16);
+                result << juce::newLine << "KIT (" << (int) kit.size() << " pads)" << juce::newLine;
+                const int gap = (int) (0.35 * sr);
+                int total = 0;
+                for (const auto& c : kit)
+                {
+                    result << juce::String (c.start / sr, 3) << " s  " << Chopper::kindName (c.kind) << "  " << juce::String ((c.end - c.start) / sr, 3) << " s" << juce::newLine;
+                    total += c.end - c.start + gap;
+                }
+                juce::AudioBuffer<float> preview (clip->data.getNumChannels(), juce::jmax (1, total));
+                preview.clear();
+                int at = 0;
+                for (const auto& c : kit)
+                {
+                    const int n = c.end - c.start;
+                    for (int ch = 0; ch < preview.getNumChannels(); ++ch)
+                        preview.copyFrom (ch, at, clip->data, ch, c.start, n);
+                    preview.applyGainRamp (at + juce::jmax (0, n - (int) (0.006 * sr)), juce::jmin (n, (int) (0.006 * sr)), 1.0f, 0.0f);
+                    at += n + gap;
+                }
+                const auto wavFile = report.withFileExtension ("wav");
+                wavFile.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream (wavFile.createOutputStream());
+                juce::WavAudioFormat wav;
+                if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (sr)
+                                                                   .withNumChannels (preview.getNumChannels()).withBitsPerSample (24)))
+                    writer->writeFromAudioSampleBuffer (preview, 0, preview.getNumSamples());
             }
             else
                 result << "FAILED " << error;

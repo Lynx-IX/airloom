@@ -233,6 +233,186 @@ namespace Chopper
         return chops;
     }
 
+    // A kit for the pads: single hits, each one sound (it ends where the next hit starts, or sooner
+    // once it has died away), picked to be the cleanest and to differ from each other - not every
+    // hit in the loop, nor the stretch between the loudest ones. Kicks first, then snares, hats, others.
+    inline std::vector<Chop> singleHits (const juce::AudioBuffer<float>& audio, double sampleRate, int from, int to, int maxPads = 16)
+    {
+        std::vector<Chop> kit;
+        auto hits = byHits (audio, sampleRate, from, to, 4096, 0.05);
+        if (hits.empty() || maxPads < 1)
+            return kit;
+        const auto m = mono (audio, from, to);
+        const int win = juce::jmax (16, (int) std::round (sampleRate * 0.005));
+
+        struct Candidate
+        {
+            Chop chop;
+            float loudness = -200.0f;          // dB, its first 30 ms
+            float cutDb = 0.0f;                // how far it had died away where it ends (dB, below 0)
+            std::array<float, 3> colour {};   // lows, mids, highs of its first 50 ms, dB against the whole
+            float score = 0.0f;
+        };
+        // How loud each hit is (its first 30 ms), so a faint tick in a hit's tail doesn't end it.
+        auto rmsOf = [&] (int a, int b)
+        {
+            double e = 0.0;
+            a = juce::jlimit (0, (int) m.size(), a);
+            b = juce::jlimit (a, (int) m.size(), b);
+            for (int k = a; k < b; ++k) e += (double) m[(size_t) k] * m[(size_t) k];
+            return b > a ? (float) std::sqrt (e / (b - a)) : 0.0f;
+        };
+        std::vector<float> level (hits.size());
+        for (size_t i = 0; i < hits.size(); ++i)
+        {
+            float ref = 0.0f;
+            const int a = hits[i].start - from;
+            for (int k = a; k < a + (int) (0.03 * sampleRate); k += win)
+                ref = juce::jmax (ref, rmsOf (k, k + win));
+            level[i] = ref;
+        }
+        for (size_t i = 0; i < hits.size(); ++i)
+        {
+            hits[i].end = to;
+            for (size_t j = i + 1; j < hits.size(); ++j)
+                if (level[j] > level[i] * 0.4f)   // within 8 dB: a real next hit
+                {
+                    hits[i].end = hits[j].start;
+                    break;
+                }
+        }
+
+        std::vector<Candidate> all;
+        const float lowC = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 200.0 / sampleRate);
+        const float highC = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 3000.0 / sampleRate);
+        for (const auto& h : hits)
+        {
+            Candidate c;
+            c.chop = h;
+            const int a = h.start - from;
+            const int limit = juce::jmin (h.end - from, a + (int) (0.6 * sampleRate), (int) m.size());
+            if (limit - a < win * 4)
+                continue;
+            auto rmsAt = [&] (int i)
+            {
+                double e = 0.0;
+                const int n = juce::jmin (win, limit - i);
+                for (int k = 0; k < n; ++k) e += (double) m[(size_t) (i + k)] * m[(size_t) (i + k)];
+                return n > 0 ? (float) std::sqrt (e / n) : 0.0f;
+            };
+            float ref = 0.0f;
+            for (int i = a; i < juce::jmin (limit, a + (int) (0.03 * sampleRate)); i += win)
+                ref = juce::jmax (ref, rmsAt (i));
+            if (ref < 1.0e-5f)
+                continue;
+            c.loudness = 20.0f * std::log10 (ref);
+
+            // Where it has died away (36 dB down) - or the next hit, if that comes first.
+            int end = limit, lastLoud = a;
+            for (int i = a; i < limit; i += win)
+                if (rmsAt (i) > ref * 0.016f)
+                    lastLoud = i;
+            end = juce::jmin (limit, lastLoud + win * 2);
+            const float tail = rmsAt (juce::jmax (a, end - win));
+            c.cutDb = 20.0f * std::log10 (juce::jmax (1.0e-7f, tail) / ref);
+            c.chop.end = from + juce::jmax (end, a + (int) (0.04 * sampleRate));
+            c.chop.end = juce::jmin (c.chop.end, h.end);
+
+            // Its colour: how its first 50 ms splits across lows, mids and highs.
+            double e[3] = { 0.0, 0.0, 0.0 };
+            float s1 = 0.0f, s2 = 0.0f;
+            for (int i = a; i < juce::jmin (limit, a + (int) (0.05 * sampleRate)); ++i)
+            {
+                const float x = m[(size_t) i];
+                s1 = s1 * lowC + x * (1.0f - lowC);
+                s2 = s2 * highC + x * (1.0f - highC);
+                e[0] += s1 * s1; e[1] += (s2 - s1) * (s2 - s1); e[2] += (x - s2) * (x - s2);
+            }
+            const double total = e[0] + e[1] + e[2] + 1.0e-12;
+            for (int b = 0; b < 3; ++b)
+                c.colour[(size_t) b] = juce::jmax (-30.0f, (float) (10.0 * std::log10 (e[b] / total + 1.0e-12)));
+            all.push_back (c);
+        }
+        if (all.empty())
+            return kit;
+
+        // Leave out the faint ones (ghost notes, shaker ticks): well below the loudest of their kind.
+        std::array<float, 4> loudest { -200.0f, -200.0f, -200.0f, -200.0f };
+        float loudestAll = -200.0f;
+        for (const auto& c : all)
+        {
+            loudest[(size_t) c.chop.kind] = juce::jmax (loudest[(size_t) c.chop.kind], c.loudness);
+            loudestAll = juce::jmax (loudestAll, c.loudness);
+        }
+        std::vector<Candidate> pool;
+        for (auto c : all)
+        {
+            const float below = loudest[(size_t) c.chop.kind] - c.loudness;
+            if (below > 15.0f || c.loudness < loudestAll - 30.0f)
+                continue;
+            // Cleanest first: one that rings out before the next hit, and is near its kind's loudest.
+            // and long enough to sound like a hit, not a click.
+            const float seconds = (float) ((c.chop.end - c.chop.start) / sampleRate);
+            c.score = juce::jlimit (0.0f, 1.0f, (-c.cutDb - 6.0f) / 30.0f) * 10.0f - below * 0.4f
+                    + juce::jlimit (0.0f, 1.0f, (seconds - 0.05f) / 0.2f) * 8.0f - (seconds < 0.08f ? 10.0f : 0.0f);
+            pool.push_back (c);
+        }
+
+        auto distance = [] (const Candidate& x, const Candidate& y)
+        {
+            float d = 0.0f;
+            for (int b = 0; b < 3; ++b)
+                d += (x.colour[(size_t) b] - y.colour[(size_t) b]) * (x.colour[(size_t) b] - y.colour[(size_t) b]);
+            return std::sqrt (d) + 0.3f * std::abs (x.loudness - y.loudness) + (x.chop.kind == y.chop.kind ? 0.0f : 6.0f);
+        };
+
+        // The best of each kind first, then whatever adds the most new sound, until they repeat.
+        std::vector<Candidate> chosen;
+        std::vector<bool> used (pool.size(), false);
+        for (int kind = 0; kind < 4 && (int) chosen.size() < maxPads; ++kind)
+        {
+            int best = -1;
+            for (size_t i = 0; i < pool.size(); ++i)
+                if ((int) pool[i].chop.kind == kind && (best < 0 || pool[i].score > pool[(size_t) best].score))
+                    best = (int) i;
+            if (best >= 0) { chosen.push_back (pool[(size_t) best]); used[(size_t) best] = true; }
+        }
+        std::array<int, 4> perKind { 0, 0, 0, 0 };
+        for (const auto& c : chosen)
+            ++perKind[(size_t) c.chop.kind];
+        const int shareOfKind = juce::jmax (2, maxPads / 4);
+        while ((int) chosen.size() < maxPads)
+        {
+            int best = -1;
+            float bestValue = 0.0f;
+            for (size_t i = 0; i < pool.size(); ++i)
+            {
+                if (used[i])
+                    continue;
+                float nearest = 1.0e9f;
+                for (const auto& c : chosen)
+                    nearest = juce::jmin (nearest, distance (pool[i], c));
+                if (nearest < 2.5f || perKind[(size_t) pool[i].chop.kind] >= shareOfKind)
+                    continue;   // sounds like one already there, or its kind has its share
+                const float value = nearest + pool[i].score * 0.3f;
+                if (best < 0 || value > bestValue) { best = (int) i; bestValue = value; }
+            }
+            if (best < 0)
+                break;
+            chosen.push_back (pool[(size_t) best]);
+            used[(size_t) best] = true;
+            ++perKind[(size_t) pool[(size_t) best].chop.kind];
+        }
+
+        std::stable_sort (chosen.begin(), chosen.end(), [] (const Candidate& x, const Candidate& y)
+        {
+            return x.chop.kind != y.chop.kind ? (int) x.chop.kind < (int) y.chop.kind : x.score > y.score;
+        });
+        for (const auto& c : chosen)
+            kit.push_back (c.chop);
+        return kit;
+    }
+
     // Equal parts: 'count' of them from 'from' to 'to'.
     inline std::vector<Chop> byParts (const juce::AudioBuffer<float>& audio, double sampleRate, int from, int to, int count)
     {

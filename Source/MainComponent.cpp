@@ -4609,9 +4609,9 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
         *transposeOut = transpose;
     m.addSeparator();
     juce::PopupMenu chop;
-    chop.addSectionHeader ("At its hits (drums)");
-    chop.addItem (500, "Up to 16 chops");
-    chop.addItem (501, "Up to 32 chops");
+    chop.addSectionHeader ("Single hits, as a kit (drums)");
+    chop.addItem (500, "Up to 16 pads");
+    chop.addItem (501, "Up to 32 pads");
     chop.addSectionHeader ("Into equal parts (anything)");
     for (int k = 0; k < 4; ++k)
     {
@@ -6688,7 +6688,7 @@ void MainComponent::chopToPads (int row, int slot, bool atHits, int count)
             const int length = clip->data.getNumSamples();
             from = juce::jlimit (0, length, (int) std::llround (shape.start * sr));
             to = shape.end > 0.0 ? juce::jlimit (from, length, (int) std::llround (shape.end * sr)) : length;
-            chops = atHits ? Chopper::byHits (clip->data, sr, from, to, count)
+            chops = atHits ? Chopper::singleHits (clip->data, sr, from, to, count)
                            : Chopper::byParts (clip->data, sr, from, to, count);
         }
         juce::MessageManager::callAsync ([safe, id, chops, sr, region = to - from, atHits, error]
