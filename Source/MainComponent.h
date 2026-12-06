@@ -14,6 +14,8 @@
 #include "ChannelStrip.h"
 #include "FxPanel.h"
 #include "ChannelPanel.h"
+#include "Perform.h"
+#include "PerformPanel.h"
 #include "InputChannel.h"
 #include "BeatIndicator.h"
 #include "InputsView.h"
@@ -566,6 +568,38 @@ private:
     FireVisualizer fireVisualizer;
     std::map<juce::String, LightShow> fireLightShows;
     std::map<juce::String, bool> fireShiftHeld;    // by device name
+
+    // Perform: beat repeat, a filter sweep and wash on the whole mix, and groups ducking on the beat.
+    Perform::MasterFx performFx;
+    float performFilter = 0.0f, performWash = 0.0f;
+    std::vector<std::pair<juce::String, int>> repeatHolds;   // who holds which repeat length (the latest wins)
+    RightClickable<juce::TextButton> performButton { "PERFORM" };
+    juce::Component::SafePointer<PerformPanel> openPerformPanel;
+    void showPerformPanel();
+    PerformPanel::State performState() const;
+    void updatePerform();   // each tick: the beat grid and ducking to the audio thread, the Fire's pages
+    void holdRepeat (const juce::String& who, int which, bool down);
+    int heldRepeat() const   { return repeatHolds.empty() ? -1 : repeatHolds.back().second; }
+    void setPerformFilter (float f);
+    void setPerformWash (float w);
+    void setDuckDepth (double depth);
+    void toggleDuck (const juce::String& target);    // "grp.<uid>.duck" or "live.<uid>.duck"
+    juce::StringArray duckTargets() const;           // loop groups, then live groups (the Fire's second row)
+
+    // A Fire's pages: NOTE (pads play its instruments), DRUM (the chop group), PERFORM (the above).
+    enum class FirePage { note, drum, perform };
+    std::map<juce::String, FirePage> firePages;      // by Fire (USB path, else name); NOTE when missing
+    std::map<juce::String, juce::String> firePadsSent;   // what each Fire's pads last showed on a page
+    std::map<juce::String, int> fireModeLit;         // which mode button each Fire has lit
+    juce::String drumRowUid;                         // the group the DRUM page plays (the newest chops)
+    int performTicks = 0;
+    static juce::String fireKey (const FireOutput& f)   { return f.inputId.isNotEmpty() ? f.inputId : f.name; }
+    FirePage firePageOf (const FireOutput& f) const;
+    FireOutput* fireByName (const juce::String& device);
+    void setFirePage (FireOutput& fire, FirePage page);
+    void updateFirePageLights();
+    int drumRowIndex() const;
+    bool handleFirePage (const juce::String& device, const juce::MidiMessage& m, bool pressed);   // true: used
     LightShow lightShowOf (const FireOutput& fire) const;
     void sendFirePads (FireOutput& fire, const std::array<juce::Colour, 64>& pads);
     void updateFireLightShow();

@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 #include "Effects.h"
+#include "LoopPlayer.h"
+#include "Perform.h"
 
 // A live group's mix: its inputs and instruments add into 'main' (and their Space sends
 // into 'send'), then the group's effects, fader and mute go over both, like a loop group.
@@ -23,6 +25,7 @@ public:
 
     void setGain (float linear)       { targetGain = linear; }
     void setMuted (bool shouldMute)   { muted = shouldMute; }
+    void setDucked (bool d)           { ducked = d; }
     FxChain& getFx()                  { return fx; }
 
     // Start of a block: empty, ready for the members to add into.
@@ -44,9 +47,13 @@ public:
             send.addFrom (ch, 0, main, ch, 0, n, fx.getSpaceSend());
 
         gain.setTargetValue (muted ? 0.0f : targetGain.load());
+        const bool duck = ducked.load();
+        float duckBlock[256];
         for (int i = 0; i < n; ++i)
         {
-            const float g = gain.getNextValue();
+            if (duck && i % 256 == 0)
+                Perform::duckGains (duckBlock, juce::jmin (256, n - i), LoopPlayer::blockClock.load() + i);
+            const float g = gain.getNextValue() * (duck ? duckBlock[i % 256] : 1.0f);
             for (int ch = 0; ch < 2; ++ch)
             {
                 main.setSample (ch, i, main.getSample (ch, i) * g);
@@ -72,5 +79,5 @@ private:
     FxChain fx;
     juce::SmoothedValue<float> gain;
     std::atomic<float> targetGain { 1.0f }, peakL { 0.0f }, peakR { 0.0f };
-    std::atomic<bool> muted { false };
+    std::atomic<bool> muted { false }, ducked { false };
 };

@@ -225,6 +225,10 @@ MainComponent::MainComponent()
     masterFxButton.setWantsKeyboardFocus (false);
     masterFxButton.setTooltip ("A plug-in effect on everything (before the master fader)");
     masterFxButton.onClick = [this] { showInsertMenu ("master", masterFxButton); };
+    addAndMakeVisible (performButton);
+    performButton.setWantsKeyboardFocus (false);
+    performButton.setTooltip ("Beat repeat, a filter sweep and a wash on the whole mix, and groups ducking on the beat");
+    performButton.onClick = [this] { showPerformPanel(); };
     updateMasterButtons();
 
     addAndMakeVisible (stopAllButton);
@@ -1162,6 +1166,8 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     spaceReverb.prepare (sampleRate, samplesPerBlockExpected);
     fireVisualizer.prepare (sampleRate);
     masterInsert.prepare (sampleRate, samplesPerBlockExpected);
+    performFx.prepare (sampleRate, samplesPerBlockExpected);
+    Perform::grid().sampleRate = sampleRate;
 }
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
@@ -1227,6 +1233,7 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
     // Everything sent to Space this block comes back as one shared reverb; then the master's plug-in.
     spaceReverb.process (buffer, info.startSample, info.numSamples);
     masterInsert.process (buffer, info.startSample, info.numSamples);
+    performFx.process (buffer, info.startSample, info.numSamples, audioClock);
 
     masterGain.setTargetValue (masterTarget);
     const int outChannels = juce::jmin (2, buffer.getNumChannels());
@@ -2334,6 +2341,15 @@ void MainComponent::openFromCommandLine (const juce::String& commandLine)
                     snap (once, "card-oneshot.png");
                     ChannelPanel::State empty; empty.title = "Empty channel"; empty.canMoveLeft = true;
                     snap (empty, "card-empty.png");
+                    {
+                        PerformPanel perform (self->performState());
+                        perform.setSize (PerformPanel::panelWidth, PerformPanel::panelHeight);
+                        auto image = perform.createComponentSnapshot (perform.getLocalBounds());
+                        juce::FileOutputStream out (AppFolder::overridden().getChildFile ("perform.png"));
+                        out.setPosition (0);
+                        out.truncate();
+                        juce::PNGImageFormat().writeImageToStream (image, out);
+                    }
                     self->showChannelPanel (0, n);
                 }
             });
@@ -4124,6 +4140,7 @@ void MainComponent::showLiveGroupMenu (int g)
     m.addSeparator();
     m.addItem (1, "Rename...");
     m.addItem (2, lg.instruments ? "Add an instrument" : "Add an input");
+    m.addItem (3, "Duck on every beat (PERFORM)", true, lg.duck);
 
     juce::PopupMenu colours;
     for (int c = 0; c < Theme::numRowColours; ++c)
@@ -4137,6 +4154,9 @@ void MainComponent::showLiveGroupMenu (int g)
         if (g >= (int) liveSet.liveGroups.size())
             return;
         auto& group = liveSet.liveGroups[(size_t) g];
+
+        if (choice == 3)
+            toggleDuck ("live." + group.uid + ".duck");
 
         if (choice == 1)
             askText ("Rename group", group.name, [this, g] (juce::String name)
@@ -4251,6 +4271,7 @@ void MainComponent::showRowMenu (int row)
     m.addItem (3, "New channels play once", true, r.newSlotsOneShot);
     m.addItem (20, "One-shots cut each other off (like a drum machine)", true, r.choke);
     m.addItem (21, "Assign to pads... (press the first pad)", ! r.slots.empty());
+    m.addItem (22, "Duck on every beat (PERFORM)", true, r.duck);
 
     juce::PopupMenu colours;
     for (int c = 0; c < Theme::numRowColours; ++c)
@@ -4288,6 +4309,7 @@ void MainComponent::showRowMenu (int row)
             saveSession();
         }
         if (choice == 21) assignChopPads (row);
+        if (choice == 22) toggleDuck ("grp." + rw.uid + ".duck");
         if (choice == 7) showInsertMenu ("grp." + rw.uid, *rowViews[row]);
         if (choice == 8) toggleCollapsed (row);
         if (choice == 9 || choice == 10) setAllCollapsed (choice == 9);
@@ -5863,7 +5885,10 @@ void MainComponent::updateFireLights (bool allOff)
     // Each Fire plays the first instrument listening to it; light that one's scale on its pads.
     for (auto& fire : fireOutputs)
     {
-        if (! allOff && lightShowOf (fire).on)
+        if (allOff)   // the mode buttons go dark too
+            for (int n = MidiMap::fireNoteModeNote; n <= MidiMap::firePerformModeNote; ++n)
+                fire.output->sendMessageNow (juce::MidiMessage::controllerEvent (1, n, 0));
+        if (! allOff && (lightShowOf (fire).on || firePageOf (fire) != FirePage::note))
             continue;   // showing the light show instead
 
         PadLayout chosen;
@@ -5948,7 +5973,7 @@ void MainComponent::updateFireLightShow()
     for (auto& fire : fireOutputs)
     {
         const auto show = lightShowOf (fire);
-        if (! show.on)
+        if (! show.on || firePageOf (fire) != FirePage::note)
             continue;
 
         const int shape = partnerOf (fire) != nullptr ? (show.position == left || show.position == right ? 1 : 2) : 0;
@@ -6576,6 +6601,7 @@ void MainComponent::addChops (int sourceId, const std::vector<Chopper::Chop>& ch
 
     const auto name = source->label.isNotEmpty() ? source->label : source->file.getFileNameWithoutExtension();
     auto r = LiveSet::makeRow ("Chops: " + name, true, 0);
+    drumRowUid = r.uid;   // the Fire's DRUM page plays the newest chops
     r.engine = engine;
     r.colour = freshColour();
     r.choke = true;
@@ -8477,6 +8503,8 @@ void MainComponent::enableMidiInputs()
     ledOutput.reset();
     fireOutputs.clear();
     fireButtonState.clear();
+    fireModeLit.clear();
+    firePadsSent.clear();
     for (auto& d : juce::MidiOutput::getAvailableDevices())
     {
         if (ledOutput == nullptr && d.name.removeCharacters (" ").containsIgnoreCase (juce::String (MidiMap::midiMixName).removeCharacters (" ")))
@@ -8615,6 +8643,19 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
         }
     }
 
+    if (chopPadsRow.isNotEmpty() && m.isNoteOn() && pressed && device.containsIgnoreCase (MidiMap::fireName))
+    {
+        // On a Fire, the chops go on its DRUM page (its pads stay free for the instruments on NOTE).
+        drumRowUid = std::exchange (chopPadsRow, juce::String());
+        if (auto* fire = fireByName (device))
+            setFirePage (*fire, FirePage::drum);
+        return;
+    }
+
+    // A Fire's NOTE / DRUM / PERFORM pages.
+    if (device.containsIgnoreCase (MidiMap::fireName) && handleFirePage (device, m, pressed))
+        return;
+
     if (chopPadsRow.isNotEmpty() && m.isNoteOn() && pressed)
     {
         const auto uid = std::exchange (chopPadsRow, juce::String());
@@ -8637,7 +8678,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
     if (learnTarget.isNotEmpty())
     {
         const bool isFader = learnTarget.containsIgnoreCase ("fader") || learnTarget.endsWith (".vol") || learnTarget.startsWith ("fx.")
-                          || learnTarget == "bpm";
+                          || learnTarget == "bpm" || learnTarget == "perf.filter" || learnTarget == "perf.wash"
+                          || learnTarget == "perf.duckDepth";
 
         // A button learns a pad or key, or a button that sends a controller (full on); a fader or
         // knob passing halfway would otherwise be taken for a button press.
@@ -8735,6 +8777,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
                 applyFaderMidi (target, rowViews[r]->strip, proportion);
             else if (control == "mute" && pressed)
                 setRowMuted (r, ! it->muted);
+            else if (control == "duck" && pressed)
+                toggleDuck (target);
             continue;
         }
 
@@ -8750,6 +8794,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
                 applyFaderMidi (target, liveGroupViews[g]->strip, proportion);
             else if (control == "mute" && pressed)
                 setLiveGroupMuted (g, ! liveSet.liveGroups[(size_t) g].muted);
+            else if (control == "duck" && pressed)
+                toggleDuck (target);
             continue;
         }
 
@@ -8810,6 +8856,17 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
 
             if (target == "fader.master")
                 applyFaderMidi (target, masterStrip, proportion);
+            continue;
+        }
+
+        // Perform: a repeat length held while the button is, the filter, wash and duck depth on knobs.
+        if (target.startsWith ("perf."))
+        {
+            if (target.startsWith ("perf.repeat."))
+                holdRepeat ("midi:" + target, target.getTrailingIntValue(), pressed);
+            else if (m.isController() && target == "perf.filter")    setPerformFilter (proportion * 2.0f - 1.0f);
+            else if (m.isController() && target == "perf.wash")      setPerformWash (proportion);
+            else if (m.isController() && target == "perf.duckDepth") setDuckDepth (proportion);
             continue;
         }
 
@@ -9196,6 +9253,7 @@ void MainComponent::timerCallback()
 {
     updateRenderer();
     stepTempoGlide();
+    updatePerform();
     if (openChannelPanel != nullptr && ++channelPanelTicks % 15 == 0)
         refreshChannelPanel();   // its playing / overdub state, and changes made from MIDI
     updateMidiLeds();   // sends only lights that changed (channels starting, groups muting)
@@ -9722,6 +9780,8 @@ void MainComponent::resized()
         auto masterColumn = area.removeFromRight (110);
         muteButton.setBounds (masterColumn.removeFromBottom (44));
         masterColumn.removeFromBottom (8);
+        performButton.setBounds (masterColumn.removeFromBottom (36));
+        masterColumn.removeFromBottom (8);
         masterStrip.setBounds (masterColumn);
     }
     area.removeFromRight (16);
@@ -9749,4 +9809,339 @@ void MainComponent::resized()
     busyArea = messageArea.withLeft (messageArea.getRight() - 320);
     alertBanner.setBounds (area.removeFromTop (60).reduced (40, 4));
     layoutRows();
+}
+
+//==============================================================================
+// Perform: beat repeat, the filter sweep and wash on the master, and groups ducking on the beat.
+
+void MainComponent::updatePerform()
+{
+    auto& grid = Perform::grid();
+    const double sr = currentSampleRate.load();
+    grid.samplesPerBeat = 60.0 / juce::jmax (20.0, liveSet.bpm) * sr;
+    grid.anchor = beatAnchor;
+    Perform::duckDepth() = (float) liveSet.duckDepth;
+
+    for (auto& r : liveSet.rows)
+        if (r.engine >= 0)
+            engineFor (r).setDucked (r.duck);
+    for (auto& g : liveSet.liveGroups)
+        if (juce::isPositiveAndBelow (g.engine, (int) liveBuses.size()))
+            liveBuses[(size_t) g.engine]->setDucked (g.duck);
+
+    if (++performTicks % 3 == 0)
+        updateFirePageLights();
+}
+
+void MainComponent::holdRepeat (const juce::String& who, int which, bool down)
+{
+    if (! juce::isPositiveAndBelow (which, Perform::MasterFx::numRepeats))
+        return;
+    repeatHolds.erase (std::remove_if (repeatHolds.begin(), repeatHolds.end(),
+                                       [&] (const auto& h) { return h.first == who && h.second == which; }),
+                       repeatHolds.end());
+    if (down)
+        repeatHolds.push_back ({ who, which });
+    performFx.setRepeat (heldRepeat());
+    updateFirePageLights();
+}
+
+void MainComponent::setPerformFilter (float f)
+{
+    performFilter = juce::jlimit (-1.0f, 1.0f, f);
+    if (std::abs (performFilter) < 0.03f)
+        performFilter = 0.0f;   // near the middle is open
+    performFx.setFilter (performFilter);
+}
+
+void MainComponent::setPerformWash (float w)
+{
+    performWash = juce::jlimit (0.0f, 1.0f, w);
+    if (performWash < 0.01f)
+        performWash = 0.0f;
+    performFx.setWash (performWash);
+}
+
+void MainComponent::setDuckDepth (double depth)
+{
+    liveSet.duckDepth = juce::jlimit (0.0, 1.0, depth);
+    Perform::duckDepth() = (float) liveSet.duckDepth;
+    saveSession();
+}
+
+juce::StringArray MainComponent::duckTargets() const
+{
+    juce::StringArray targets;
+    for (const auto& r : liveSet.rows)
+        targets.add ("grp." + r.uid + ".duck");
+    for (const auto& g : liveSet.liveGroups)
+        targets.add ("live." + g.uid + ".duck");
+    return targets;
+}
+
+void MainComponent::toggleDuck (const juce::String& target)
+{
+    const bool loopGroup = target.startsWith ("grp.");
+    const auto uid = target.fromFirstOccurrenceOf (".", false, false).upToLastOccurrenceOf (".", false, false);
+    juce::String name;
+    bool on = false;
+    if (loopGroup)
+    {
+        for (auto& r : liveSet.rows)
+            if (r.uid == uid)
+            {
+                r.duck = ! r.duck;
+                name = r.name;
+                on = r.duck;
+            }
+    }
+    else if (const int g = liveGroupIndex (uid); g >= 0)
+    {
+        auto& lg = liveSet.liveGroups[(size_t) g];
+        lg.duck = ! lg.duck;
+        name = lg.name;
+        on = lg.duck;
+    }
+    if (name.isEmpty())
+        return;
+    updatePerform();
+    infoMessage = name + (on ? " ducks on every beat (PERFORM > Duck sets how far)" : " no longer ducks");
+    saveSession();
+    repaint();
+}
+
+PerformPanel::State MainComponent::performState() const
+{
+    PerformPanel::State s;
+    s.filter = performFilter;
+    s.wash = performWash;
+    s.depth = (float) liveSet.duckDepth;
+    s.repeat = heldRepeat();
+    for (const auto& r : liveSet.rows)
+        s.groups.push_back ({ r.name, "grp." + r.uid + ".duck", Theme::rowColour (r.colour), r.duck });
+    for (const auto& g : liveSet.liveGroups)
+        s.groups.push_back ({ g.name, "live." + g.uid + ".duck", Theme::rowColour (g.colour), g.duck });
+    return s;
+}
+
+void MainComponent::showPerformPanel()
+{
+    auto panel = std::make_unique<PerformPanel> (performState());
+    panel->onRepeat = [this] (int which, bool down) { holdRepeat ("screen", which, down); };
+    panel->onFilter = [this] (float f) { setPerformFilter (f); };
+    panel->onWash = [this] (float w) { setPerformWash (w); };
+    panel->onDepth = [this] (float d) { setDuckDepth (d); };
+    panel->onToggleGroup = [this] (int i)
+    {
+        const auto targets = duckTargets();
+        if (juce::isPositiveAndBelow (i, targets.size()))
+            toggleDuck (targets[i]);
+    };
+    panel->onLearn = [this] (const juce::String& target, const juce::String& label) { showLearnMenu (target, label); };
+    panel->getState = [this] { return performState(); };
+    panel->setSize (PerformPanel::panelWidth, PerformPanel::panelHeight);
+    openPerformPanel = panel.get();
+    juce::CallOutBox::launchAsynchronously (std::move (panel), performButton.getScreenBounds(), nullptr);
+}
+
+//==============================================================================
+// The Fire's pages.
+
+MainComponent::FirePage MainComponent::firePageOf (const FireOutput& f) const
+{
+    const auto it = firePages.find (fireKey (f));
+    return it != firePages.end() ? it->second : FirePage::note;
+}
+
+MainComponent::FireOutput* MainComponent::fireByName (const juce::String& device)
+{
+    for (auto& f : fireOutputs)
+        if (f.name == device)
+            return &f;
+    return nullptr;
+}
+
+int MainComponent::drumRowIndex() const
+{
+    for (size_t i = 0; i < liveSet.rows.size(); ++i)
+        if (drumRowUid.isNotEmpty() && liveSet.rows[i].uid == drumRowUid)
+            return (int) i;
+    for (int i = (int) liveSet.rows.size() - 1; i >= 0; --i)   // else the newest chops
+        if (liveSet.rows[(size_t) i].name.startsWith ("Chops:"))
+            return i;
+    for (size_t i = 0; i < liveSet.rows.size(); ++i)           // else a drum-machine group
+        if (liveSet.rows[i].choke)
+            return (int) i;
+    return liveSet.rows.empty() ? -1 : 0;
+}
+
+void MainComponent::setFirePage (FireOutput& fire, FirePage page)
+{
+    firePages[fireKey (fire)] = page;
+
+    juce::StringArray elsewhere;
+    for (auto& f : fireOutputs)
+        if (firePageOf (f) != FirePage::note && f.inputId.isNotEmpty())
+            elsewhere.add (f.inputId);
+    InstrumentChannel::setPadsElsewhere (elsewhere);
+
+    firePadsSent.erase (fireKey (fire));
+    if (page == FirePage::note)
+    {
+        infoMessage = fire.name + ": NOTE - the pads play the instruments";
+        updateFireLights();
+    }
+    else if (page == FirePage::drum)
+    {
+        const int r = drumRowIndex();
+        infoMessage = fire.name + ": DRUM - " + (r >= 0 ? "the pads play " + liveSet.rows[(size_t) r].name + " (bottom-left is the first)"
+                                                           : juce::String ("no group to play yet - chop a loop to pads"));
+    }
+    else
+    {
+        infoMessage = fire.name + ": PERFORM - top row: hold to repeat (1/4 to 1/32); 2nd row: duck groups; "
+                                  "3rd: filter (low-pass left, high-pass right); 4th: wash. Knobs 1-3: filter, wash, duck depth";
+    }
+    updateFirePageLights();
+    repaint();
+}
+
+bool MainComponent::handleFirePage (const juce::String& device, const juce::MidiMessage& m, bool pressed)
+{
+    auto* fire = fireByName (device);
+    if (fire == nullptr || learnTarget.isNotEmpty())
+        return false;
+
+    if (m.isNoteOnOrOff())
+    {
+        const int note = m.getNoteNumber();
+        if (note >= MidiMap::fireNoteModeNote && note <= MidiMap::firePerformModeNote && midiMap.findTargets (device, m).isEmpty())
+        {
+            if (pressed)
+                setFirePage (*fire, note == MidiMap::fireNoteModeNote ? FirePage::note
+                                  : note == MidiMap::fireDrumModeNote ? FirePage::drum : FirePage::perform);
+            return true;
+        }
+
+        const auto page = firePageOf (*fire);
+        const int pad = note - InstrumentChannel::firstFirePadNote;
+        if (page == FirePage::note || ! juce::isPositiveAndBelow (pad, 64))
+            return false;
+
+        const int row = pad / 16, col = pad % 16;   // row 0 is the top
+        if (page == FirePage::drum)
+        {
+            const int r = drumRowIndex();
+            const int slot = (3 - row) * 16 + col;   // like a drum machine: the first pad bottom-left
+            if (pressed && r >= 0 && slot < (int) liveSet.rows[(size_t) r].slots.size()
+                && liveSet.rows[(size_t) r].slots[(size_t) slot].file != juce::File())
+                playPressed (r, slot);
+            return true;
+        }
+
+        if (row == 0)
+        {
+            if (col < Perform::MasterFx::numRepeats)
+                holdRepeat ("fire:" + device, col, pressed);
+        }
+        else if (pressed && row == 1)
+        {
+            const auto targets = duckTargets();
+            if (col < targets.size())
+                toggleDuck (targets[col]);
+        }
+        else if (pressed && row == 2)
+        {
+            setPerformFilter (col == 7 || col == 8 ? 0.0f : col < 7 ? -(float) (7 - col) / 7.0f : (float) (col - 8) / 7.0f);
+        }
+        else if (pressed && row == 3)
+        {
+            setPerformWash ((float) col / 15.0f);
+        }
+        updateFirePageLights();
+        return true;
+    }
+
+    // On PERFORM, its first three knobs turn the filter, wash and duck depth (unless given other jobs).
+    if (m.isController() && firePageOf (*fire) == FirePage::perform)
+    {
+        const int cc = m.getControllerNumber();
+        if (cc >= MidiMap::fireVolumeKnobCC && cc <= MidiMap::fireVolumeKnobCC + 2 && midiMap.findTargets (device, m).isEmpty())
+        {
+            const float step = (float) MidiMap::relativeSteps (m.getControllerValue()) * 0.02f;
+            if (cc == MidiMap::fireVolumeKnobCC)          setPerformFilter (performFilter + step);
+            else if (cc == MidiMap::fireVolumeKnobCC + 1) setPerformWash (performWash + step);
+            else                                          setDuckDepth (liveSet.duckDepth + step);
+            updateFirePageLights();
+            return true;
+        }
+    }
+    return false;
+}
+
+void MainComponent::updateFirePageLights()
+{
+    for (auto& fire : fireOutputs)
+    {
+        const auto key = fireKey (fire);
+        const auto page = firePageOf (fire);
+
+        // The lit mode button shows the page.
+        if (fireModeLit.find (key) == fireModeLit.end() || fireModeLit[key] != (int) page)
+        {
+            fireModeLit[key] = (int) page;
+            for (int n = MidiMap::fireNoteModeNote; n <= MidiMap::firePerformModeNote; ++n)
+                fire.output->sendMessageNow (juce::MidiMessage::controllerEvent (1, n, n - MidiMap::fireNoteModeNote == (int) page ? 2 : 0));
+        }
+        if (page == FirePage::note)
+            continue;
+
+        std::array<juce::Colour, 64> pads;
+        pads.fill (juce::Colours::black);
+        if (page == FirePage::drum)
+        {
+            if (const int r = drumRowIndex(); r >= 0)
+            {
+                const auto& row = liveSet.rows[(size_t) r];
+                const auto colour = Theme::rowColour (row.colour);
+                for (int s = 0; s < (int) row.slots.size() && s < 64; ++s)
+                    if (row.slots[(size_t) s].file != juce::File())
+                        pads[(size_t) ((3 - s / 16) * 16 + s % 16)] = colour.withMultipliedBrightness (row.slots[(size_t) s].playing ? 1.0f : 0.3f);
+            }
+        }
+        else
+        {
+            const int held = heldRepeat();
+            for (int i = 0; i < Perform::MasterFx::numRepeats; ++i)
+                pads[(size_t) i] = Theme::warn.withMultipliedBrightness (held == i ? 1.0f : 0.3f);
+
+            const auto state = performState();
+            for (int i = 0; i < (int) state.groups.size() && i < 16; ++i)
+                pads[(size_t) (16 + i)] = state.groups[(size_t) i].colour.withMultipliedBrightness (state.groups[(size_t) i].on ? 1.0f : 0.2f);
+
+            const int filterPad = performFilter == 0.0f ? -1
+                                : performFilter < 0.0f ? juce::jlimit (0, 6, 7 - juce::roundToInt (-performFilter * 7.0f))
+                                                       : juce::jlimit (9, 15, 8 + juce::roundToInt (performFilter * 7.0f));
+            for (int c = 0; c < 16; ++c)
+            {
+                const bool middle = c == 7 || c == 8;
+                const bool lit = middle ? filterPad < 0 : c == filterPad;
+                pads[(size_t) (32 + c)] = (middle ? juce::Colour (0xffeceef2) : juce::Colour (0xff5eaef0)).withMultipliedBrightness (lit ? 1.0f : 0.2f);
+            }
+
+            const int washTo = juce::roundToInt (performWash * 15.0f);
+            for (int c = 0; c < 16; ++c)
+                pads[(size_t) (48 + c)] = juce::Colour (0xffd98ae8).withMultipliedBrightness (performWash > 0.0f && c <= washTo ? 1.0f : 0.15f);
+        }
+
+        // Only when something changed (this runs ten times a second).
+        juce::String sent;
+        for (auto& c : pads)
+            sent << juce::String::toHexString ((int) c.getARGB());
+        if (firePadsSent[key] != sent)
+        {
+            firePadsSent[key] = sent;
+            sendFirePads (fire, pads);
+        }
+    }
 }

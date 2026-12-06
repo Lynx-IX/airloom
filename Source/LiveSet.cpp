@@ -356,6 +356,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
     xml->setAttribute ("beatsPerBar", beatsPerBar);
     xml->setAttribute ("keyChangeBeats", keyChangeBeats);
     xml->setAttribute ("tempoGlideBars", tempoGlideBars);
+    xml->setAttribute ("duckDepth", duckDepth);
     xml->setAttribute ("beatUnit", beatUnit);
     xml->setAttribute ("loopLength", (int) loopLength);
     xml->setAttribute ("layoutWidth", layoutWidth);
@@ -424,6 +425,8 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         re->setAttribute ("newSlotsOneShot", r.newSlotsOneShot);
         if (r.choke)
             re->setAttribute ("choke", true);
+        if (r.duck)
+            re->setAttribute ("duck", true);
         re->setAttribute ("fader", r.faderDb);
         re->setAttribute ("mute", r.muted);
         re->setAttribute ("columns", r.columns);
@@ -494,6 +497,8 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         ge->setAttribute ("mute", g.muted);
         ge->setAttribute ("columns", g.columns);
         ge->setAttribute ("collapsed", g.collapsed);
+        if (g.duck)
+            ge->setAttribute ("duck", true);
         ge->setAttribute ("x", g.position.x);
         ge->setAttribute ("y", g.position.y);
         g.fx.addToXml (*ge);
@@ -579,6 +584,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
     beatsPerBar = juce::jlimit (1, 16, xml.getIntAttribute ("beatsPerBar", 4));
     keyChangeBeats = juce::jlimit (0.0, 64.0, xml.getDoubleAttribute ("keyChangeBeats", 4.0));
     tempoGlideBars = juce::jlimit (0, 64, xml.getIntAttribute ("tempoGlideBars", 0));
+    duckDepth = juce::jlimit (0.0, 1.0, xml.getDoubleAttribute ("duckDepth", 0.5));
     beatUnit = xml.getIntAttribute ("beatUnit", 4) == 8 ? 8 : 4;
     loopLength = (LoopLength) juce::jlimit (0, 2, xml.getIntAttribute ("loopLength", 0));
     layoutWidth = juce::jmax (0, xml.getIntAttribute ("layoutWidth", 0));
@@ -614,6 +620,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
             g.muted = ge->getBoolAttribute ("mute");
             g.columns = juce::jmax (0, ge->getIntAttribute ("columns"));
             g.collapsed = ge->getBoolAttribute ("collapsed");
+            g.duck = ge->getBoolAttribute ("duck");
             g.position = { ge->getIntAttribute ("x", -1), ge->getIntAttribute ("y", -1) };
             g.fx = FxSettings::fromXml (ge->getChildByName ("Fx"));
             liveGroups.push_back (std::move (g));
@@ -692,6 +699,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         r.colour = re->getIntAttribute ("colour", (int) rows.size());
         r.newSlotsOneShot = re->getBoolAttribute ("newSlotsOneShot");
         r.choke = re->getBoolAttribute ("choke");
+        r.duck = re->getBoolAttribute ("duck");
         r.faderDb = re->getDoubleAttribute ("fader", 0.0);
         r.muted = re->getBoolAttribute ("mute");
         r.columns = juce::jmax (0, re->getIntAttribute ("columns", 0));

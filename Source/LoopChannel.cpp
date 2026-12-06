@@ -1,4 +1,5 @@
 #include "LoopChannel.h"
+#include "Perform.h"
 
 LoopChannel::LoopChannel()
 {
@@ -122,9 +123,13 @@ void LoopChannel::process (juce::AudioBuffer<float>& out, int startSample, int n
         for (int ch = 0; ch < 2; ++ch)
             sendScratch.addFrom (ch, 0, scratch, ch, 0, num, fx.getSpaceSend());
 
+        const bool duck = ducked.load();
+        float duckBlock[256];
         for (int i = 0; i < num; ++i)
         {
-            const float g = gain.getNextValue();
+            if (duck && i % 256 == 0)
+                Perform::duckGains (duckBlock, juce::jmin (256, num - i), LoopPlayer::blockClock.load() + done + i);
+            const float g = gain.getNextValue() * (duck ? duckBlock[i % 256] : 1.0f);
             for (int ch = 0; ch < scratch.getNumChannels(); ++ch)
             {
                 scratch.setSample (ch, i, scratch.getSample (ch, i) * g);

@@ -72,6 +72,7 @@ struct LiveSet
         int colour = 0;                // index into Theme::rowColours
         bool newSlotsOneShot = false;  // what channels added to this row default to
         bool choke = false;            // a one-shot cuts off the one before it (chops, like a drum machine)
+        bool duck = false;             // dips on every beat (Perform > Duck), like a sidechained kick
         double faderDb = 0.0;
         bool muted = false;
         int columns = 0;               // grid width in channels; 0 = automatic (one line)
@@ -121,6 +122,7 @@ struct LiveSet
         FxSettings fx;
         int columns = 0;               // grid width in strips; 0 = automatic (one line)
         bool collapsed = false;        // shown as a short bar of strip tiles
+        bool duck = false;             // dips on every beat (Perform > Duck)
         juce::Point<int> position { -1, -1 };
         juce::String uid = newUid();
 
@@ -250,6 +252,7 @@ struct LiveSet
     // Beats in a bar, and the note that's one beat (BPM counts these: in 6/8 it counts eighths).
     int beatsPerBar = 4, beatUnit = 4;
     double keyChangeBeats = 4.0;   // a playing loop blends into a new key over this many beats (0 = at once)
+    double duckDepth = 0.5;        // how far ducked groups dip on each beat (0..1)
     int tempoGlideBars = 0;        // a typed tempo is reached gradually over this many bars (0 = at once)
     struct TimeSignature { int beats, unit; };
     static constexpr TimeSignature timeSignatures[] = { { 2, 4 }, { 3, 4 }, { 4, 4 }, { 5, 4 }, { 6, 8 }, { 7, 8 } };

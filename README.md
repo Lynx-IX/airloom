@@ -476,6 +476,22 @@ apart again over time, so press SYNC whenever they need it.
   back in and it reconnects by itself with the same settings; loops carry on from where they stopped. Choosing a
   device in Settings > Audio instead ends the wait.
 
+## Perform: beat repeat, filter, wash and ducking
+
+**PERFORM** (under the master fader) opens moves for playing live, on the whole mix:
+
+- **Beat repeat:** hold **1/4**, **1/8**, **1/16** or **1/32** and the note-length under way right then repeats, in
+  time with the loops; let go and the live sound is back at once. Holding another length while one is held switches to it.
+- **Filter:** one knob. Left of centre closes a low-pass (the mix goes dark and muffled), right of centre opens a
+  high-pass (it thins out). Double-click it to open it again; in the middle it doesn't touch the sound at all.
+- **Wash:** reverb and a ping-pong echo (a dotted eighth) over everything, the dry sound stepping back as it comes up.
+  Turned down, its tail rings out.
+- **Duck on every beat:** a group ducks on each beat and swells back up, the pump a kick sidechain gives. Pick the
+  groups (also in each group's menu: *Duck on every beat*); the **Duck** knob sets how far they dip. Saved with the set.
+
+Right-click anything on the panel to give it a MIDI button or knob: any controller works. Repeat buttons hold while
+the hardware button is held.
+
 ## Freeze
 
 **FREEZE** (bottom bar, next to STOP ALL) holds what you just played - the live inputs and instruments, with their
@@ -545,6 +561,8 @@ press the hardware control. Learnable controls:
 - each channel's **PLAY/STOP**, **XF** and **volume** (a MIDI tag appears on the channel once it has any)
 - each group's **fader** and **mute**
 - master fader, inputs and instruments (faders, mutes, ARM), REC / DUB / UNDO, STOP ALL, MUTE OUT, TAP, SYNC, FREEZE, REC SET
+- everything on the **PERFORM** panel: the four beat-repeat lengths (held while the button or pad is), the filter, wash
+  and duck-depth knobs, and each group's duck on/off
 
 Channel and group assignments are **saved with the set** (and travel in an exported pack), and follow the channel or
 group wherever it's moved. The rest belong to the computer. Out of the box nothing is assigned, except on the
@@ -583,6 +601,17 @@ Some controllers get more than MIDI-learn when they're plugged in. Without them,
   unplugging and replugging is fine even though Windows renames it ("3 - FL STUDIO FIRE"). Plugged into a different
   port, a Fire is taken to be the one no other instrument is using (the instrument's line shows "unplugged" for its
   old one); pick it again in *Play from* to make that its port.
+- **NOTE / DRUM / PERFORM** (the mode buttons on the left) choose what its pads do; the lit one shows which. Each
+  Fire has its own, so one can play notes while the other performs. A mode button given a job with MIDI learn does
+  that job instead.
+  - **NOTE:** the pads play its instruments, as above.
+  - **DRUM:** the pads play your newest chop group (or the group you chose with *Assign to pads...* - pressing a Fire
+    pad there puts it on the DRUM page) like a drum machine: the first chop bottom-left, along the row, then up.
+    Pads with a chop light in the group's colour, bright while playing.
+  - **PERFORM:** top row - hold the first four pads to beat-repeat 1/4, 1/8, 1/16, 1/32. Second row - each group's
+    duck on/off, in its colour. Third row - the filter: low-pass on the left, open in the middle (white), high-pass on
+    the right. Bottom row - the wash, from off (left) to full (right). The first three knobs turn the filter, wash and
+    duck depth.
 - **REC** is ready-assigned to record a loop, like REC on screen: dim red when ready, bright red while recording,
   amber while overdubbing; it blinks during a count-in.
 - The Fire's **PLAY** button is a beat light while loops are playing or you're recording: green on beat 1, yellow

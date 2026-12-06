@@ -32,6 +32,7 @@
 #include "FreeInstruments.h"
 #include "Chopper.h"
 #include "Remix.h"
+#include "Perform.h"
 #include "MusicKey.h"
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
@@ -2967,6 +2968,118 @@ namespace FxSelfTest
                 last = juce::jmax (last, (double) std::abs (fill.getSample (0, i) - loop.getSample (0, i)));
             check (before < 0.02 && last > 0.1, "Auto-chop: Stutter fill keeps the loop and changes only its last beat (difference "
                                                     + juce::String (before, 3) + " before, " + juce::String (last, 2) + " in it)");
+        }
+
+        // ---- Perform: beat repeat, filter, wash and ducking ----
+        {
+            const double sr = 48000.0;
+            auto& grid = Perform::grid();
+            grid.anchor = 0;
+            grid.samplesPerBeat = 24000.0;   // 120 BPM
+            grid.sampleRate = sr;
+            auto input = [] (juce::int64 t) { const double x = (double) t; return (float) (0.5 * std::sin (x * 0.013 + x * x * 2.0e-8)); };
+
+            Perform::MasterFx fx;
+            fx.prepare (sr, 512);
+            const int block = 512;
+            std::vector<float> in, out;
+            juce::AudioBuffer<float> buf (2, block);
+            auto run = [&] (juce::int64 from, juce::int64 to)
+            {
+                for (juce::int64 t = from; t < to; t += block)
+                {
+                    for (int i = 0; i < block; ++i)
+                    {
+                        buf.setSample (0, i, input (t + i));
+                        buf.setSample (1, i, input (t + i));
+                    }
+                    fx.process (buf, 0, block, t);
+                    for (int i = 0; i < block; ++i)
+                        out.push_back (buf.getSample (0, i));
+                }
+            };
+
+            // 30000 samples of live sound, then hold 1/16 (6000 samples) for a while.
+            run (0, 30208);
+            fx.setRepeat (2);
+            const juce::int64 heldFrom = 30208;
+            run (heldFrom, 60416);
+            // The slice is 30000..36000 (the 1/16 under way when it was pressed), repeating from 36000.
+            double offRepeat = 0.0, offLive = 0.0;
+            for (juce::int64 t = 42000; t < 54000; ++t)
+            {
+                const int k = (int) (t % 6000);
+                if (k < 120 || k > 5880)
+                    continue;   // the short fades at the slice's ends
+                offRepeat = juce::jmax (offRepeat, (double) std::abs (out[(size_t) t] - input (30000 + k)));
+                offLive = juce::jmax (offLive, (double) std::abs (out[(size_t) t] - input (t)));
+            }
+            check (offRepeat < 0.001 && offLive > 0.1, "Beat repeat 1/16 repeats the sixteenth under way when pressed, in time (off by "
+                                                        + juce::String (offRepeat, 5) + ")");
+
+            fx.setRepeat (-1);
+            run (60416, 66560);
+            double back = 0.0;
+            for (juce::int64 t = 62000; t < 66560; ++t)
+                back = juce::jmax (back, (double) std::abs (out[(size_t) t] - input (t)));
+            check (back < 1.0e-6, "Beat repeat: letting go drops straight back into the live sound");
+
+            // Filter: open leaves the sound alone; fully closed low-pass takes 5 kHz down.
+            Perform::MasterFx f2;
+            f2.prepare (sr, 512);
+            juce::AudioBuffer<float> tone (2, 512);
+            double untouched = 0.0;
+            float closedLevel = 0.0f;
+            for (int b = 0; b < 200; ++b)
+            {
+                if (b == 40) f2.setFilter (-1.0f);
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float v = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 5000.0 * (b * 512 + i) / sr);
+                    tone.setSample (0, i, v);
+                    tone.setSample (1, i, v);
+                }
+                juce::AudioBuffer<float> copy (tone);
+                f2.process (tone, 0, 512, b * 512);
+                if (b < 40)
+                    for (int i = 0; i < 512; ++i)
+                        untouched = juce::jmax (untouched, (double) std::abs (tone.getSample (0, i) - copy.getSample (0, i)));
+                if (b > 150)
+                    closedLevel = juce::jmax (closedLevel, tone.getMagnitude (0, 0, 512));
+            }
+            check (untouched == 0.0 && juce::Decibels::gainToDecibels (closedLevel / 0.5f) < -24.0f,
+                   "Perform filter: open leaves the mix untouched; closed low-pass takes 5 kHz down "
+                       + juce::String (-juce::Decibels::gainToDecibels (closedLevel / 0.5f), 1) + " dB");
+
+            // Wash: adds a tail that rings on after it's turned down, and stays bounded.
+            Perform::MasterFx f3;
+            f3.prepare (sr, 512);
+            f3.setWash (1.0f);
+            float tailLevel = 0.0f, washPeak = 0.0f;
+            for (int b = 0; b < 300; ++b)
+            {
+                if (b == 100) f3.setWash (0.0f);
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float v = b < 100 ? 0.5f * (float) std::sin (0.05 * (b * 512 + i)) : 0.0f;
+                    tone.setSample (0, i, v);
+                    tone.setSample (1, i, v);
+                }
+                f3.process (tone, 0, 512, b * 512);
+                washPeak = juce::jmax (washPeak, tone.getMagnitude (0, 0, 512));
+                if (b >= 110 && b < 120)
+                    tailLevel = juce::jmax (tailLevel, tone.getMagnitude (0, 0, 512));
+            }
+            check (tailLevel > 0.01f && std::isfinite (washPeak) && washPeak < 1.0f,
+                   "Perform wash: its tail rings on after it's turned down (" + juce::String (tailLevel, 3) + "), peak "
+                       + juce::String (washPeak, 2));
+
+            // Ducking: down on the beat, back up by the end of it.
+            const float atBeat = Perform::duckGain (24000 + 200, 24000.0, 0, 0.6f, sr);
+            const float late = Perform::duckGain (24000 + 23000, 24000.0, 0, 0.6f, sr);
+            const float mid = Perform::duckGain (24000 + 6000, 24000.0, 0, 0.6f, sr);
+            check (std::abs (atBeat - 0.4f) < 0.02f && late > 0.99f && mid > atBeat && mid < late,
+                   "Ducking dips to " + juce::String (atBeat, 2) + " on the beat and is back to " + juce::String (late, 2) + " by its end");
         }
 
         // ---- Free instruments: the right installers, from their own pages only ----

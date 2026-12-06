@@ -26,6 +26,7 @@ public:
 
     void setGain (float linearGain)   { targetGain = linearGain; }
     void setMuted (bool shouldMute)   { muted = shouldMute; }
+    void setDucked (bool d)           { ducked = d; }   // dips on every beat (Perform > Duck)
 
     // Fades a loop in, phase-locked to 'anchor' on LoopPlayer::blockClock, from that
     // clock time 'startAt' (or straight away). Returns false if every voice is busy.
@@ -93,7 +94,7 @@ private:
     juce::AudioBuffer<float> scratch, sendScratch;   // audio thread only
     juce::SmoothedValue<float> gain;
     std::atomic<float> targetGain { 1.0f };
-    std::atomic<bool> muted { false };
+    std::atomic<bool> muted { false }, ducked { false };
     std::atomic<float> peakL { 0.0f }, peakR { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LoopChannel)

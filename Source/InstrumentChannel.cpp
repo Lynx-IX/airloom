@@ -101,6 +101,10 @@ void InstrumentChannel::handleMidi (const juce::String& deviceName, const juce::
         if (! juce::isPositiveAndBelow (pad, 64))
             return;
 
+        // On the DRUM or PERFORM page the pads do other jobs - but a note already playing still ends.
+        if (padsElsewhere (deviceId) && (m.isNoteOn() || padNotes[(size_t) pad] < 0))
+            return;
+
         juce::MidiMessage out;
         if (m.isNoteOn())
         {

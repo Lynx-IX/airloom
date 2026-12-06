@@ -236,6 +236,20 @@ public:
 
     static constexpr int firstFirePadNote = 54;
 
+    // Fires (by device id) whose pads are on another page (DRUM or PERFORM): their pads don't play notes.
+    static void setPadsElsewhere (const juce::StringArray& ids)
+    {
+        const juce::SpinLock::ScopedLockType sl (padsElsewhereLock());
+        padsElsewhereIds() = ids;
+    }
+    static bool padsElsewhere (const juce::String& id)
+    {
+        const juce::SpinLock::ScopedLockType sl (padsElsewhereLock());
+        return padsElsewhereIds().contains (id);
+    }
+    static juce::SpinLock& padsElsewhereLock()     { static juce::SpinLock l; return l; }
+    static juce::StringArray& padsElsewhereIds()   { static juce::StringArray ids; return ids; }
+
 private:
     // Gives plugins the set's tempo, so their own synced effects follow it.
     struct TempoPlayHead : juce::AudioPlayHead
