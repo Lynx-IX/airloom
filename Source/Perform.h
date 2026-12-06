@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include <cmath>
+#include <limits>
 
 // Moves for playing live: beat repeat, a filter sweep and a wash on the whole mix, and ducking
 // groups on the beat (the pump a sidechained kick gives). The beat grid comes from the message
@@ -48,6 +49,70 @@ namespace Perform
         for (int i = 0; i < num; ++i)
             gains[i] = duckGain (clock + i, spb, anchor, depth, sr);
     }
+
+    // A metronome in the main mix: a click on every beat of the grid, higher and louder on beat 1.
+    class Click
+    {
+    public:
+        void setOn (bool shouldClick)        { on = shouldClick; }
+        void setLevel (float newLevel)       { level = juce::jlimit (0.0f, 1.0f, newLevel); }
+        void setBeatsPerBar (int beats)      { beatsPerBar = juce::jmax (1, beats); }
+
+        // Adds the click to the first two channels; 'clock' is the audio clock at 'start'.
+        void process (juce::AudioBuffer<float>& buffer, int start, int num, juce::int64 clock)
+        {
+            const double spb = grid().samplesPerBeat.load(), sr = grid().sampleRate.load();
+            if (! on.load() || spb <= 1.0 || sr <= 0.0 || buffer.getNumChannels() < 2)
+            {
+                lastBeat = std::numeric_limits<juce::int64>::min();
+                left = 0;
+                return;
+            }
+            const auto anchor = grid().anchor.load();
+            const int bar = beatsPerBar.load();
+            const float gain = level.load();
+            const int length = (int) (0.03 * sr);   // 30 ms
+            float* l = buffer.getWritePointer (0, start);
+            float* r = buffer.getWritePointer (1, start);
+            for (int i = 0; i < num; ++i)
+            {
+                const double into = (double) (clock + i - anchor);
+                const auto beat = (juce::int64) std::floor (into / spb);
+                if (beat != lastBeat)
+                {
+                    // Turned on mid-beat: wait for the next one rather than clicking late.
+                    const bool started = lastBeat != std::numeric_limits<juce::int64>::min();
+                    lastBeat = beat;
+                    if (started || into - (double) beat * spb < 1.0)
+                    {
+                        const bool accent = ((beat % bar) + bar) % bar == 0;
+                        left = length;
+                        phase = 0.0;
+                        step = juce::MathConstants<double>::twoPi * (accent ? 1600.0 : 1000.0) / sr;
+                        accentGain = accent ? 1.0f : 0.6f;
+                    }
+                }
+                if (left > 0)
+                {
+                    const float envelope = (float) left / (float) length;
+                    const float s = (float) std::sin (phase) * envelope * envelope * accentGain * gain;
+                    l[i] += s;
+                    r[i] += s;
+                    phase += step;
+                    --left;
+                }
+            }
+        }
+
+    private:
+        std::atomic<bool> on { false };
+        std::atomic<float> level { 0.5f };
+        std::atomic<int> beatsPerBar { 4 };
+        juce::int64 lastBeat = std::numeric_limits<juce::int64>::min();   // audio thread
+        int left = 0;
+        double phase = 0.0, step = 0.0;
+        float accentGain = 1.0f;
+    };
 
     // Beat repeat, filter and wash on the master, after everything else and before the master fader.
     class MasterFx

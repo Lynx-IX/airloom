@@ -696,6 +696,10 @@ private:
     double bpmAtPress = 0.0;              // a click that doesn't move it opens typing
     juce::Label bpmLabel { {}, "BPM" };
     RightClickable<juce::TextButton> tapButton { "TAP" };
+    RightClickable<juce::TextButton> clickButton { "CLICK" };   // the metronome, in the main mix
+    Perform::Click mainClick;
+    void toggleClick();
+    void showClickMenu();
     RightClickable<juce::TextButton> syncButton { "SYNC" };
     juce::ComboBox loopStartBox;
 

@@ -476,6 +476,13 @@ apart again over time, so press SYNC whenever they need it.
   back in and it reconnects by itself with the same settings; loops carry on from where they stopped. Choosing a
   device in Settings > Audio instead ends the wait.
 
+## Click (metronome)
+
+**CLICK** (next to TAP) turns a metronome on and off in the **main output**, so everyone hears it: a click on every
+beat, higher and louder on beat 1, in time with the loops. The master fader turns it up and down with everything
+else, and it goes into a set recording. Right-click CLICK for its level or to give it a MIDI button. It always
+starts off when Airloom opens. (For a click only you hear, use the headphones cue output: Settings.)
+
 ## Perform: beat repeat, filter, wash and ducking
 
 **PERFORM** (under the master fader) opens moves for playing live, on the whole mix:
@@ -560,7 +567,7 @@ press the hardware control. Learnable controls:
 
 - each channel's **PLAY/STOP**, **XF** and **volume** (a MIDI tag appears on the channel once it has any)
 - each group's **fader** and **mute**
-- master fader, inputs and instruments (faders, mutes, ARM), REC / DUB / UNDO, STOP ALL, MUTE OUT, TAP, SYNC, FREEZE, REC SET
+- master fader, inputs and instruments (faders, mutes, ARM), REC / DUB / UNDO, STOP ALL, MUTE OUT, TAP, SYNC, CLICK, FREEZE, REC SET
 - everything on the **PERFORM** panel: the four beat-repeat lengths (held while the button or pad is), the filter, wash
   and duck-depth knobs, and each group's duck on/off
 

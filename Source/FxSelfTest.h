@@ -3082,6 +3082,40 @@ namespace FxSelfTest
                    "Ducking dips to " + juce::String (atBeat, 2) + " on the beat and is back to " + juce::String (late, 2) + " by its end");
         }
 
+        // ---- The click in the main mix: on the beats, beat 1 louder, silent when off ----
+        {
+            auto& grid = Perform::grid();
+            grid.anchor = 0;
+            grid.samplesPerBeat = 24000.0;
+            grid.sampleRate = 48000.0;
+            Perform::Click click;
+            click.setBeatsPerBar (4);
+            click.setLevel (0.5f);
+            juce::AudioBuffer<float> b (2, 512);
+            std::vector<float> peaks (5, 0.0f);   // the first 40 ms after beats 0..4
+            float between = 0.0f, offPeak = 0.0f;
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                click.setOn (pass == 0);
+                for (juce::int64 t = 0; t < 120320; t += 512)
+                {
+                    b.clear();
+                    click.process (b, 0, 512, t);
+                    for (int i = 0; i < 512; ++i)
+                    {
+                        const float v = std::abs (b.getSample (0, i));
+                        const juce::int64 at = t + i, beat = at / 24000, into = at % 24000;
+                        if (pass == 1)                     offPeak = juce::jmax (offPeak, v);
+                        else if (into < 1920)              { if (beat < 5) peaks[(size_t) beat] = juce::jmax (peaks[(size_t) beat], v); }
+                        else                               between = juce::jmax (between, v);
+                    }
+                }
+            }
+            check (peaks[0] > 0.4f && peaks[4] > 0.4f && peaks[1] > 0.2f && peaks[1] < peaks[0] * 0.8f && between == 0.0f && offPeak == 0.0f,
+                   "Click: on every beat, beat 1 louder (" + juce::String (peaks[0], 2) + " vs " + juce::String (peaks[1], 2)
+                       + "), silent between beats and when off");
+        }
+
         // ---- Free instruments: the right installers, from their own pages only ----
         {
             const auto& list = FreeInstruments::all();

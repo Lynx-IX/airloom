@@ -369,6 +369,16 @@ MainComponent::MainComponent()
     tapButton.onClick = [this] { tapTempo(); };
     tapButton.onRightClick = [this] { showLearnMenu ("tap", "Tap tempo"); };
 
+    addAndMakeVisible (clickButton);
+    clickButton.setWantsKeyboardFocus (false);
+    clickButton.setTooltip ("Metronome through the main output (the room hears it). Right-click for its level or a MIDI button.");
+    clickButton.setClickingTogglesState (false);
+    clickButton.setColour (juce::TextButton::buttonOnColourId, Theme::accent);
+    clickButton.setColour (juce::TextButton::textColourOnId, Theme::background);
+    clickButton.onClick = [this] { toggleClick(); };
+    clickButton.onRightClick = [this] { showClickMenu(); };
+    mainClick.setLevel ((float) settings.getUserSettings()->getDoubleValue ("mainClickLevel", 0.5));
+
     addAndMakeVisible (loopStartBox);
     loopStartBox.addItem ("Start: now", 1);
     loopStartBox.addItem ("Start: beat", 2);
@@ -1234,6 +1244,7 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
     spaceReverb.process (buffer, info.startSample, info.numSamples);
     masterInsert.process (buffer, info.startSample, info.numSamples);
     performFx.process (buffer, info.startSample, info.numSamples, audioClock);
+    mainClick.process (buffer, info.startSample, info.numSamples, audioClock);   // after the effects: always crisp
 
     masterGain.setTargetValue (masterTarget);
     const int outChannels = juce::jmin (2, buffer.getNumChannels());
@@ -8878,6 +8889,7 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
             stopAll (fadeTimeSlider.getValue());
         }
         else if (target == "tap")   tapTempo();
+        else if (target == "click") toggleClick();
         else if (target == "rec")   recPressed();
         else if (target == "freeze") toggleFreeze();
         else if (target == "mute")  toggleMute();
@@ -9739,9 +9751,11 @@ void MainComponent::resized()
     bottom.removeFromLeft (gap);
     auto controls = bottom.withSizeKeepingCentre (bottom.getWidth(), 40);
 
-    auto tempo = controls.removeFromRight (narrow ? 442 : 562);
+    auto tempo = controls.removeFromRight (narrow ? 510 : 640);
     const int tempoGap = narrow ? 6 : 8;
     tapButton.setBounds (tempo.removeFromRight (narrow ? 56 : 64));
+    tempo.removeFromRight (tempoGap);
+    clickButton.setBounds (tempo.removeFromRight (narrow ? 62 : 70));
     tempo.removeFromRight (tempoGap);
     syncButton.setBounds (tempo.removeFromRight (narrow ? 58 : 64));
     tempo.removeFromRight (tempoGap);
@@ -9821,6 +9835,7 @@ void MainComponent::updatePerform()
     grid.samplesPerBeat = 60.0 / juce::jmax (20.0, liveSet.bpm) * sr;
     grid.anchor = beatAnchor;
     Perform::duckDepth() = (float) liveSet.duckDepth;
+    mainClick.setBeatsPerBar (liveSet.beatsPerBar);
 
     for (auto& r : liveSet.rows)
         if (r.engine >= 0)
@@ -10144,4 +10159,40 @@ void MainComponent::updateFirePageLights()
             sendFirePads (fire, pads);
         }
     }
+}
+
+//==============================================================================
+// The metronome in the main mix.
+
+void MainComponent::toggleClick()
+{
+    const bool on = ! clickButton.getToggleState();
+    clickButton.setToggleState (on, juce::dontSendNotification);
+    mainClick.setOn (on);
+    infoMessage = on ? juce::String ("Click on - through the main output (right-click CLICK for its level)")
+                     : juce::String ("Click off");
+    repaint();
+}
+
+void MainComponent::showClickMenu()
+{
+    const double level = settings.getUserSettings()->getDoubleValue ("mainClickLevel", 0.5);
+    juce::PopupMenu m;
+    m.addSectionHeader ("Click (metronome through the main output)");
+    juce::PopupMenu levels;
+    const double choices[] = { 0.15, 0.3, 0.5, 0.75, 1.0 };
+    for (int i = 0; i < (int) std::size (choices); ++i)
+        levels.addItem (10 + i, juce::String (juce::roundToInt (choices[i] * 100.0)) + "%", true, std::abs (level - choices[i]) < 0.01);
+    m.addSubMenu ("Level", levels);
+    m.addItem (1, "Assign MIDI button...");
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&clickButton), [this, choices] (int r)
+    {
+        if (r >= 10 && r < 10 + (int) std::size (choices))
+        {
+            settings.getUserSettings()->setValue ("mainClickLevel", choices[r - 10]);
+            mainClick.setLevel ((float) choices[r - 10]);
+        }
+        if (r == 1)
+            showLearnMenu ("click", "Click");
+    });
 }
