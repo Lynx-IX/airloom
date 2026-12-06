@@ -25,6 +25,7 @@ public:
                                                                       || getCommandLineParameters().contains ("--link-test")
                                                                       || getCommandLineParameters().contains ("--free-instruments-test")
                                                                       || getCommandLineParameters().contains ("--chop-test")
+                                                                      || getCommandLineParameters().contains ("--to-wav")
                                                                       || getCommandLineParameters().contains ("--fx-stress")
                                                                       || getCommandLineParameters().contains ("--remix-test")
                                                                       || getCommandLineParameters().contains ("--settings-folder"); }
@@ -98,6 +99,27 @@ public:
 
         // Development: finds each free instrument's installer on GitHub (nothing is downloaded) and
         // draws the Free instruments window; writes a report and a picture beside it, and quits.
+        // Development: a sample as Airloom reads it, written out as a WAV ("--to-wav <sample>|<wav>"), and quits.
+        if (commandLine.contains ("--to-wav"))
+        {
+            const auto args = commandLine.fromFirstOccurrenceOf ("--to-wav", false, false).trim().unquoted();
+            const juce::File sample (args.upToFirstOccurrenceOf ("|", false, false)), wavFile (args.fromFirstOccurrenceOf ("|", false, false));
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::String error;
+            if (auto clip = loadLoopClip (sample, formats, error))
+            {
+                wavFile.deleteFile();
+                std::unique_ptr<juce::OutputStream> stream (wavFile.createOutputStream());
+                juce::WavAudioFormat wav;
+                if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (clip->sampleRate)
+                                                                   .withNumChannels (clip->data.getNumChannels()).withBitsPerSample (24)))
+                    writer->writeFromAudioSampleBuffer (clip->data, 0, clip->data.getNumSamples());
+            }
+            quit();
+            return;
+        }
+
         // Development: where Chop to pads would cut a sample ("--chop-test <sample>|<report>"), and quits.
         if (commandLine.contains ("--chop-test"))
         {
