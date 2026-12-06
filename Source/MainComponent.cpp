@@ -6721,7 +6721,7 @@ void MainComponent::addChops (int sourceId, const std::vector<Chopper::Chop>& ch
     drumRowUid = r.uid;   // the Fire's DRUM page plays the newest chops
     r.engine = engine;
     r.colour = freshColour();
-    r.choke = true;
+    r.choke = ! atHits;   // a kit's hits ring over each other, like drums; parts of a loop take turns
     r.columns = (int) chops.size() > 8 ? 8 : 0;
     for (size_t i = 0; i < chops.size(); ++i)
     {
@@ -6739,7 +6739,8 @@ void MainComponent::addChops (int sourceId, const std::vector<Chopper::Chop>& ch
         s.shape.start = c.start / sampleRate;
         s.shape.end = c.end / sampleRate;
         s.shape.fadeIn = 0.001;                                // no click as it starts
-        s.shape.fadeOut = juce::jmin (0.006, length * 0.25);    // nor as it ends
+        // nor as it ends: a hit fades as if it rang out (its tail was cut where the next hit came in)
+        s.shape.fadeOut = atHits ? juce::jmin (0.08, length * 0.4) : juce::jmin (0.006, length * 0.25);
         s.shape.gainDb = source->shape.gainDb;
         r.slots.push_back (std::move (s));
     }

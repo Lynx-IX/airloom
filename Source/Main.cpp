@@ -132,7 +132,9 @@ public:
                     const int n = c.end - c.start;
                     for (int ch = 0; ch < preview.getNumChannels(); ++ch)
                         preview.copyFrom (ch, at, clip->data, ch, c.start, n);
-                    preview.applyGainRamp (at + juce::jmax (0, n - (int) (0.006 * sr)), juce::jmin (n, (int) (0.006 * sr)), 1.0f, 0.0f);
+                    const int fade = juce::jmin ((int) (0.08 * sr), (int) (n * 0.4));   // as the pads fade
+                    for (int ch = 0; ch < preview.getNumChannels(); ++ch)
+                        preview.applyGainRamp (ch, at + n - fade, fade, 1.0f, 0.0f);
                     at += n + gap;
                 }
                 const auto wavFile = report.withFileExtension ("wav");
