@@ -376,6 +376,43 @@ namespace FxSelfTest
                 check (again > tail * 0.5f, "Space wakes from resting for the next send (peak " + juce::String (again, 3) + ")");
             }
 
+            // What can't be music is stopped at the door: a plug-in's block holding a NaN, and bad
+            // values in a floating-point WAV, become silence instead of sticking in a reverb.
+            {
+                juce::AudioBuffer<float> b (2, 64);
+                for (int i = 0; i < 64; ++i)
+                {
+                    b.setSample (0, i, 0.5f);
+                    b.setSample (1, i, -0.5f);
+                }
+                const bool kept = ! silenceRunaway (b, 0, 64) && b.getSample (0, 10) == 0.5f && b.getSample (1, 63) == -0.5f;
+                b.setSample (1, 20, std::numeric_limits<float>::quiet_NaN());
+                const bool silenced = silenceRunaway (b, 0, 64) && b.getSample (0, 10) == 0.0f && b.getSample (1, 20) == 0.0f;
+                check (kept && silenced, "A plug-in block holding a NaN is silenced; normal audio passes untouched");
+
+                const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-nan-test.wav");
+                wav.deleteFile();
+                {
+                    juce::WavAudioFormat format;
+                    std::unique_ptr<juce::AudioFormatWriter> writer (format.createWriterFor (new juce::FileOutputStream (wav), 48000.0, 1, 32, {}, 0));
+                    juce::AudioBuffer<float> d (1, 1000);
+                    for (int i = 0; i < 1000; ++i)
+                        d.setSample (0, i, 0.25f);
+                    d.setSample (0, 500, std::numeric_limits<float>::quiet_NaN());
+                    d.setSample (0, 501, std::numeric_limits<float>::infinity());
+                    if (writer != nullptr)
+                        writer->writeFromAudioSampleBuffer (d, 0, 1000);
+                }
+                juce::AudioFormatManager formats;
+                formats.registerBasicFormats();
+                juce::String error;
+                const auto clip = loadLoopClip (wav, formats, error);
+                check (clip != nullptr && clip->data.getSample (0, 500) == 0.0f && clip->data.getSample (0, 501) == 0.0f
+                           && std::abs (clip->data.getSample (0, 10) - 0.25f) < 1.0e-6f,
+                       "A float WAV's NaN and infinity load as silence, the rest as it was");
+                wav.deleteFile();
+            }
+
             // Every knob is saved and loaded by name, and MIDI finds it by the same name.
             {
                 FxSettings maxed;

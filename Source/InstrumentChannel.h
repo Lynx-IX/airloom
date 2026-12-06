@@ -229,6 +229,10 @@ public:
     void setLayout (const PadLayout& newLayout);
     FxChain& getFx()                  { return fx; }
 
+    // A keyboard or Fire unplugged mid-note never sends its note-offs: let every note go
+    // (sustain pedal up, then all notes off). Message thread.
+    void releaseAllNotes();
+
     // Called for every incoming MIDI message, from the MIDI thread.
     void handleMidi (const juce::String& deviceName, const juce::String& deviceId, const juce::MidiMessage& m);
 

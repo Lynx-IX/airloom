@@ -6495,6 +6495,7 @@ void MainComponent::withPlayable (const Slot& slot, LoopClipPtr base, std::funct
             if (self == nullptr)
                 return;
             self->stretchCache[key] = stretched;
+            self->trimCache ({}, cacheBudgetBytes);
             std::vector<std::function<void (LoopClipPtr)>> callbacks;
             if (auto node = self->pendingStretches.extract (key); ! node.empty())
                 callbacks = std::move (node.mapped());
@@ -8097,13 +8098,29 @@ size_t MainComponent::cachedBytes() const
     for (const auto& [key, clip] : clipCache)
         if (clip != nullptr)
             total += clipBytes (clip);
+    for (const auto& [key, clip] : stretchCache)
+        if (clip != nullptr)
+            total += clipBytes (clip);
     return total;
 }
 
 void MainComponent::trimCache (const juce::String& keep, size_t budget)
 {
-    // Drop clips nothing is playing until back under budget.
+    // Drop clips nothing is playing until back under budget: stretched and transposed copies
+    // first (each key and tempo tried keeps one, and they're quick to make again), then loaded audio.
     size_t total = cachedBytes();
+    for (auto it = stretchCache.begin(); it != stretchCache.end() && total > budget;)
+    {
+        if (it->second != nullptr && it->second.use_count() == 1)
+        {
+            total -= clipBytes (it->second);
+            it = stretchCache.erase (it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
     for (auto it = clipCache.begin(); it != clipCache.end() && total > budget;)
     {
         if (it->first != keep && it->second.use_count() == 1)
@@ -8496,10 +8513,11 @@ void MainComponent::handleIncomingMidiMessage (juce::MidiInput* source, const ju
 
 void MainComponent::enableMidiInputs()
 {
-    juce::StringArray names;
+    juce::StringArray names, ids;
 
     for (auto& d : juce::MidiInput::getAvailableDevices())
     {
+        ids.add (d.identifier);
         if (! deviceManager.isMidiInputDeviceEnabled (d.identifier))
             deviceManager.setMidiInputDeviceEnabled (d.identifier, true);
 
@@ -8508,6 +8526,19 @@ void MainComponent::enableMidiInputs()
     }
 
     midiStatus = names.isEmpty() ? "MIDI: no controllers connected" : "MIDI: " + names.joinIntoString (", ");
+
+    // One unplugged mid-performance never sends its note-offs or button releases: notes it was
+    // holding would hang, and a beat repeat held on it would never let go.
+    const bool unplugged = std::any_of (midiInputIds.begin(), midiInputIds.end(), [&ids] (const juce::String& id) { return ! ids.contains (id); });
+    midiInputIds = ids;
+    if (unplugged)
+    {
+        for (auto& e : instrumentEngines)
+            e->releaseAllNotes();
+        repeatHolds.erase (std::remove_if (repeatHolds.begin(), repeatHolds.end(), [] (const auto& h) { return h.first != "screen"; }),
+                           repeatHolds.end());
+        performFx.setRepeat (heldRepeat());
+    }
 
     // The MidiMix lights its mute buttons when it receives the matching notes back;
     // the Fire's pads light to show the instrument's scale.
@@ -9289,7 +9320,7 @@ void MainComponent::timerCallback()
     if (const int runaways = FxChain::runaways.load(); runaways != runawaysSeen)
     {
         runawaysSeen = runaways;
-        errorMessage = "An effect went out of control and was reset (logged in " + CrashLog::logFile().getFullPathName() + ")";
+        errorMessage = "An effect or plug-in went out of control and was silenced (logged in " + CrashLog::logFile().getFullPathName() + ")";
         CrashLog::writeLine ("Effect runaway caught and reset (total this run: " + juce::String (runaways) + ")");
         repaint();
     }

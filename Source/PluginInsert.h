@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Effects.h"
 #include "PluginGuard.h"
 
 // An effect plug-in in a signal path (an input, a group or the master). setPlugin()
@@ -76,6 +77,7 @@ public:
                 const PluginGuard::Inside inside (PluginGuard::inAudio, guardName.load (std::memory_order_relaxed));
                 plugin->processBlock (view, noMidi);
             }
+            silenceRunaway (view, 0, n);
 
             stereo.copyFrom (0, startSample + done, view, 0, 0, n);
             stereo.copyFrom (1, startSample + done, view, stereoOut ? 1 : 0, 0, n);

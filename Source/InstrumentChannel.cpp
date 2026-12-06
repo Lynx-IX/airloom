@@ -147,6 +147,28 @@ void InstrumentChannel::handleMidi (const juce::String& deviceName, const juce::
         collector.addMessageToQueue (m);
 }
 
+void InstrumentChannel::releaseAllNotes()
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (keyboardLock);
+        keyboardNotes = KeyboardNotes();
+    }
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    auto send = [&] (juce::MidiMessage m)
+    {
+        m.setTimeStamp (now);
+        collector.addMessageToQueue (m);
+    };
+    for (int ch = 1; ch <= 16; ++ch)
+    {
+        send (juce::MidiMessage::controllerEvent (ch, 64, 0));   // sustain pedal up
+        send (juce::MidiMessage::allNotesOff (ch));
+    }
+    // Some instruments ignore "all notes off": every note on channel 1 (the Fire's, and most keyboards') ends too.
+    for (int note = 0; note < 128; ++note)
+        send (juce::MidiMessage::noteOff (1, note));
+}
+
 void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample, int numSamples, juce::AudioBuffer<float>& recordBus,
                                  juce::AudioBuffer<float>* sendBus, bool silencedAfter)
 {
@@ -202,6 +224,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
             const PluginGuard::Inside inside (PluginGuard::inAudio, guardName.load (std::memory_order_relaxed));
             plugin->processBlock (view, midi);
         }
+        silenceRunaway (view, 0, n);
 
         stereo.copyFrom (0, 0, view, 0, 0, n);
         stereo.copyFrom (1, 0, view, plugin->getTotalNumOutputChannels() > 1 ? 1 : 0, 0, n);

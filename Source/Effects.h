@@ -421,3 +421,24 @@ private:
 
     double motionPhase = 0.0;
 };
+
+// A plug-in's output that can't be music (not a number, or past +24 dBFS) is silenced before it
+// goes anywhere: let through, it could stick in a reverb, a filter or a recorded loop and leave
+// it broken (silent, or roaring) until Airloom restarts. Counted with the effects' runaways.
+inline bool silenceRunaway (juce::AudioBuffer<float>& buffer, int start, int numSamples)
+{
+    const int channels = juce::jmin (2, buffer.getNumChannels());
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        const float* d = buffer.getReadPointer (ch, start);
+        for (int i = 0; i < numSamples; ++i)
+            if (! (std::abs (d[i]) < 16.0f))   // also catches NaN
+            {
+                for (int c = 0; c < buffer.getNumChannels(); ++c)
+                    buffer.clear (c, start, numSamples);
+                ++FxChain::runaways;
+                return true;
+            }
+    }
+    return false;
+}

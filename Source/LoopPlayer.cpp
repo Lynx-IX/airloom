@@ -17,6 +17,13 @@ LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& form
         return {};
     }
 
+    // A damaged file can claim any sample rate; tempo and length are worked out from it.
+    if (! (reader->sampleRate >= 1000.0 && reader->sampleRate <= 1536000.0))
+    {
+        error = "Could not read " + file.getFileName() + " - it looks damaged (sample rate " + juce::String (reader->sampleRate) + ")";
+        return {};
+    }
+
     // Samples are kept in memory, so they play (and trim, and reverse) instantly: as long as this
     // computer can hold - half its loop cache (see MemoryBudget).
     const int channels = (int) juce::jlimit (1u, 2u, reader->numChannels);
@@ -45,6 +52,16 @@ LoopClipPtr loadLoopClip (const juce::File& file, juce::AudioFormatManager& form
         return {};
     }
     reader->read (&clip->data, 0, (int) reader->lengthInSamples, 0, true, true);
+
+    // Floating-point files can hold values that aren't numbers (or are enormous); played, they
+    // could stick in a reverb or filter and silence it. They become silence here instead.
+    for (int ch = 0; ch < clip->data.getNumChannels(); ++ch)
+    {
+        float* d = clip->data.getWritePointer (ch);
+        for (int i = 0; i < clip->data.getNumSamples(); ++i)
+            if (! (std::abs (d[i]) < 16.0f))
+                d[i] = 0.0f;
+    }
     return clip;
 }
 

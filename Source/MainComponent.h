@@ -749,6 +749,7 @@ private:
     juce::SpinLock midiWriteLock;         // MIDI callbacks may come from several threads
 
     juce::MidiDeviceListConnection midiDevicesChanged;
+    juce::StringArray midiInputIds;   // the MIDI inputs plugged in, as last seen (to notice one unplugged)
     std::unique_ptr<juce::MidiOutput> ledOutput;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
