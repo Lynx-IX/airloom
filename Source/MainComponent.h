@@ -228,6 +228,7 @@ private:
     void newSet();
     void openSet();
     void openSetFile (const juce::File& file);
+    void openSetNow (const juce::File& file);   // after confirmLeavingSet
 
     // Keeping work safe: a saved set's file is rewritten a moment after any change (with dated
     // backups beside it); leaving an untitled set that has something in it asks first.
@@ -262,7 +263,8 @@ private:
     void saveSetTo (const juce::File& folder, bool moveFiles);
     void exportPack();
     void writePack (const juce::File& target);
-    void openPack (const juce::File& pack);
+    void openPack (const juce::File& pack);     // offers a copy unpacked before
+    void unpackPack (const juce::File& pack);
     void loadSet (const juce::XmlElement& xml, const juce::File& baseFolder);
     void saveSession();
 

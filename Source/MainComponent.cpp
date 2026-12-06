@@ -2557,24 +2557,26 @@ void MainComponent::openSetFile (const juce::File& file)
     confirmLeavingSet ([this, file]
     {
         if (LiveSet::isPackFile (file))
-        {
             openPack (file);
-            return;
-        }
-
-        auto xml = juce::XmlDocument::parse (file);
-        if (xml == nullptr || ! xml->hasTagName ("LiveRigSet"))
-        {
-            errorMessage = file.getFileName() + " is not an Airloom set";
-            repaint();
-            return;
-        }
-
-        stopAll (1.0);
-        liveSet.file = file;
-        loadSet (*xml, file.getParentDirectory());
-        addRecentSet (file);
+        else
+            openSetNow (file);
     });
+}
+
+void MainComponent::openSetNow (const juce::File& file)
+{
+    auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName ("LiveRigSet"))
+    {
+        errorMessage = file.getFileName() + " is not an Airloom set";
+        repaint();
+        return;
+    }
+
+    stopAll (1.0);
+    liveSet.file = file;
+    loadSet (*xml, file.getParentDirectory());
+    addRecentSet (file);
 }
 
 void MainComponent::saveSet (bool asNewFolder)
@@ -2847,7 +2849,84 @@ void MainComponent::writePack (const juce::File& target)
     });
 }
 
+// The set file inside an unpacked pack's folder (not one of its dated backups).
+static juce::File findUnpackedSetFile (const juce::File& folder)
+{
+    juce::File found;
+    for (auto& f : folder.findChildFiles (juce::File::findFiles, true, "*"))
+        if (LiveSet::isSetFile (f) && f.getParentDirectory().getFileName() != "Backups")
+            found = f;
+    return found;
+}
+
 void MainComponent::openPack (const juce::File& pack)
+{
+    // Opened before? Each opening used to unpack another copy ("name(2)", "name(3)"...), splitting
+    // the work between them. Offer the most recently saved copy instead.
+    const auto base = pack.getFileNameWithoutExtension();
+    const auto sets = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Airloom Sets");
+    juce::File newest, newestFolder;
+    int copies = 0;
+    for (auto& folder : sets.findChildFiles (juce::File::findDirectories, false, "*"))
+    {
+        const auto name = folder.getFileName();
+        const bool sameName = name.equalsIgnoreCase (base)
+                           || (name.startsWithIgnoreCase (base + "(") && name.endsWith (")")
+                               && name.substring (base.length() + 1, name.length() - 1).containsOnly ("0123456789"))
+                           || (name.startsWithIgnoreCase (base + " (") && name.endsWith (")")
+                               && name.substring (base.length() + 2, name.length() - 1).containsOnly ("0123456789"));
+        if (! sameName)
+            continue;
+        const auto setFile = findUnpackedSetFile (folder);
+        if (! setFile.existsAsFile())
+            continue;
+        ++copies;
+        if (! newest.existsAsFile() || setFile.getLastModificationTime() > newest.getLastModificationTime())
+        {
+            newest = setFile;
+            newestFolder = folder;
+        }
+    }
+
+    if (! newest.existsAsFile())
+    {
+        unpackPack (pack);
+        return;
+    }
+
+    const auto saved = newest.getLastModificationTime();
+    // The unpack folder was made when the copy was unpacked; a pack written after that was re-made.
+    const bool packIsNewer = pack.getLastModificationTime() > newestFolder.getCreationTime();
+    juce::String message;
+    message << "You've unpacked " << pack.getFileName() << " before"
+            << (copies > 1 ? " (" + juce::String (copies) + " copies; this is the newest)" : juce::String()) << ":\n\n"
+            << newest.getParentDirectory().getFullPathName() << "\n"
+            << "last saved " << saved.formatted ("%#d %b %Y, %#I:%M %p") << "\n\n"
+            << (packIsNewer ? "The pack is newer than that copy, so it may hold changes the copy doesn't.\n\n" : "")
+            << "Open that copy to carry on where you left off, or unpack a fresh one from the pack?";
+
+    const juce::StringArray buttons = packIsNewer
+        ? juce::StringArray { "Unpack a fresh copy", "Open my copy", "Cancel" }
+        : juce::StringArray { "Open my copy", "Unpack a fresh copy", "Cancel" };
+    askChoice ("Already unpacked", message, buttons, [this, pack, newest, packIsNewer] (int r)
+    {
+        if (r == 0)
+            return;
+        const bool fresh = (r == 1) == packIsNewer;
+        if (fresh)
+        {
+            unpackPack (pack);
+        }
+        else
+        {
+            openSetNow (newest);
+            infoMessage = "Opened your copy in " + newest.getParentDirectory().getFullPathName();
+            repaint();
+        }
+    });
+}
+
+void MainComponent::unpackPack (const juce::File& pack)
 {
     // Unpack into Music\Airloom Sets\<name>, never over an existing folder.
     const auto destination = juce::File::getSpecialLocation (juce::File::userMusicDirectory)
@@ -2867,11 +2946,7 @@ void MainComponent::openPack (const juce::File& pack)
         const bool ok = zip.getNumEntries() > 0 && zip.uncompressTo (destination, true).wasOk();
 
         // The set file is the .airloom (or older .liverig) inside, in a folder named after the set.
-        juce::File setFile;
-        if (ok)
-            for (auto& f : destination.findChildFiles (juce::File::findFiles, true, "*"))
-                if (LiveSet::isSetFile (f))
-                    setFile = f;
+        const auto setFile = ok ? findUnpackedSetFile (destination) : juce::File();
 
         juce::MessageManager::callAsync ([safe, ok, setFile, destination, pack]
         {
@@ -2892,6 +2967,7 @@ void MainComponent::openPack (const juce::File& pack)
             self->stopAll (1.0);
             self->liveSet.file = setFile;
             self->loadSet (*xml, setFile.getParentDirectory());
+            self->addRecentSet (setFile);   // so next time it opens from the list, not the pack
             self->infoMessage = "Opened " + self->liveSet.getName() + " - unpacked into " + setFile.getParentDirectory().getFullPathName();
             self->repaint();
         });
