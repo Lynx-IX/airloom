@@ -1028,16 +1028,17 @@ void FxChain::process (juce::AudioBuffer<float>& buffer, int startSample, int nu
             right[i] *= std::sin (angle) * juce::MathConstants<float>::sqrt2;
         }
 
-    // Runaway guard: anything non-finite or past +24 dBFS can't be music. Empty the chain
+    // Runaway guard: anything non-finite or past +60 dBFS can't be music. Empty the chain
     // (otherwise it would ring in the tails for minutes) and drop the block.
     for (int i = 0; i < numSamples; ++i)
     {
-        const float a = std::abs (left[i]) + std::abs (right[i]);
-        if (! (a < 32.0f))   // also catches NaN
+        const float a = juce::jmax (std::abs (left[i]), std::abs (right[i]));
+        if (! (a < runawayLevel))   // also catches NaN
         {
             clearState();
             juce::FloatVectorOperations::clear (left, numSamples);
             juce::FloatVectorOperations::clear (right, numSamples);
+            ++caught;
             ++runaways;
             break;
         }

@@ -25,6 +25,7 @@ public:
                                                                       || getCommandLineParameters().contains ("--link-test")
                                                                       || getCommandLineParameters().contains ("--free-instruments-test")
                                                                       || getCommandLineParameters().contains ("--chop-test")
+                                                                      || getCommandLineParameters().contains ("--fx-stress")
                                                                       || getCommandLineParameters().contains ("--remix-test")
                                                                       || getCommandLineParameters().contains ("--settings-folder"); }
 
@@ -115,6 +116,74 @@ public:
             }
             else
                 result << "FAILED " << error;
+            report.replaceWithText (result);
+            quit();
+            return;
+        }
+
+        // Development: every built-in effect chain in a set, run hard for a while with loud test
+        // signals, to find one that runs away ("--fx-stress <set>|<report>"), and quits.
+        if (commandLine.contains ("--fx-stress"))
+        {
+            const auto args = commandLine.fromFirstOccurrenceOf ("--fx-stress", false, false).trim().unquoted();
+            const juce::File setFile (args.upToFirstOccurrenceOf ("|", false, false)), report (args.fromFirstOccurrenceOf ("|", false, false));
+            juce::String result;
+            if (auto xml = juce::XmlDocument::parse (setFile))
+            {
+                FxChain::tempoBpm = xml->getDoubleAttribute ("bpm", 120.0);
+                const double sr = 48000.0;
+                const int block = 512, seconds = 60;
+                int index = 0;
+                std::function<void (const juce::XmlElement&, juce::String)> walk = [&] (const juce::XmlElement& e, juce::String owner)
+                {
+                    const auto name = e.getStringAttribute ("name", e.getStringAttribute ("label", e.getStringAttribute ("pluginName")));
+                    if (name.isNotEmpty())
+                        owner = e.getTagName() + " " + name;
+                    for (auto* c : e.getChildIterator())
+                    {
+                        if (c->hasTagName ("Fx"))
+                        {
+                            const auto fx = FxSettings::fromXml (c);
+                            FxChain chain;
+                            chain.prepare (sr, block);
+                            chain.setSettings (fx);
+                            const int before = FxChain::runaways.load();
+                            juce::AudioBuffer<float> b (2, block);
+                            juce::Random rnd (++index);
+                            float peak = 0.0f;
+                            double phase = 0.0;
+                            for (int k = 0; k < (int) (seconds * sr / block); ++k)
+                            {
+                                // 6 s phases: full-scale noise, a 40 Hz sine, a 1 kHz sine, bursts, silence (tails).
+                                const int phaseNo = (int) (k * block / sr / 6.0) % 5;
+                                const double freq = phaseNo == 1 ? 40.0 : 1000.0;
+                                for (int i = 0; i < block; ++i)
+                                {
+                                    float x = 0.0f;
+                                    if (phaseNo == 0) x = rnd.nextFloat() * 2.0f - 1.0f;
+                                    else if (phaseNo == 1 || phaseNo == 2) x = (float) std::sin (phase);
+                                    else if (phaseNo == 3) x = ((k / 20) % 2 == 0) ? rnd.nextFloat() * 2.0f - 1.0f : 0.0f;
+                                    phase += 2.0 * juce::MathConstants<double>::pi * freq / sr;
+                                    b.setSample (0, i, x);
+                                    b.setSample (1, i, phaseNo == 2 ? -x : x);
+                                }
+                                chain.process (b, 0, block);
+                                peak = juce::jmax (peak, b.getMagnitude (0, block));
+                            }
+                            const int caught = FxChain::runaways.load() - before;
+                            result << (caught > 0 ? "RUNAWAY x" + juce::String (caught) + "  " : "ok  ") << owner
+                                   << "  peak " << juce::String (juce::Decibels::gainToDecibels (peak), 1) << " dB" << juce::newLine;
+                        }
+                        else
+                        {
+                            walk (*c, owner);
+                        }
+                    }
+                };
+                walk (*xml, "Set");
+            }
+            else
+                result << "FAILED to read " << setFile.getFullPathName();
             report.replaceWithText (result);
             quit();
             return;

@@ -306,6 +306,7 @@ private:
     void nudgeFireVolume (const juce::String& fireName, int steps);
     struct KnobLevel { double tracked = 0.0, shown = 1000.0; };   // tracked can go below off (-60)
     std::map<juce::String, KnobLevel> knobLevels;
+    juce::String runawaySources();   // which chains or plug-ins ran away since last asked
     int runawaysSeen = 0;   // FxChain::runaways already reported                 // the Fire VOLUME knob's, per instrument
     static constexpr int minPadOctave = 1, maxPadOctave = 6;   // the bottom-left pad's octave
     void toggleCollapsed (int row);

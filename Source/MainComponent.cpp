@@ -9425,8 +9425,10 @@ void MainComponent::timerCallback()
     if (const int runaways = FxChain::runaways.load(); runaways != runawaysSeen)
     {
         runawaysSeen = runaways;
-        errorMessage = "An effect or plug-in went out of control and was silenced (logged in " + CrashLog::logFile().getFullPathName() + ")";
-        CrashLog::writeLine ("Effect runaway caught and reset (total this run: " + juce::String (runaways) + ")");
+        const auto who = runawaySources();
+        errorMessage = (who.isNotEmpty() ? who : juce::String ("An effect or plug-in")) + " went out of control and was silenced (logged in "
+                     + CrashLog::logFile().getFullPathName() + ")";
+        CrashLog::writeLine ("Effect runaway caught and reset: " + (who.isNotEmpty() ? who : juce::String ("unknown")) + " (total this run: " + juce::String (runaways) + ")");
         repaint();
     }
 
@@ -9644,6 +9646,66 @@ void MainComponent::updatePerfMeter()
             }
         }
     }
+}
+
+juce::String MainComponent::runawaySources()
+{
+    juce::StringArray who;
+    auto note = [&who] (int caught, const juce::String& what)
+    {
+        if (caught > 0)
+            who.addIfNotAlreadyThere (what);
+    };
+    auto plugName = [] (const juce::String& n) { return n.isNotEmpty() ? " (" + n + ")" : juce::String(); };
+
+    for (int e = 0; e < (int) engines.size(); ++e)
+    {
+        if (engines[(size_t) e] == nullptr)
+            continue;
+        auto& engine = *engines[(size_t) e];
+        juce::String group = "a group";
+        for (auto& r : liveSet.rows)
+            if (r.engine == e)
+                group = "group \"" + r.name + "\"";
+        note (engine.getFx().takeCaught(), group + "'s effects");
+        note (engine.getInsert().takeCaught(), group + "'s plug-in");
+        for (int k = 0; k < LoopChannel::numChannelFx; ++k)
+            if (const int caught = engine.channelFxAt (k).takeCaught(); caught > 0)
+            {
+                auto [row, slot] = liveSet.findSlot (engine.channelFxOwner (k));
+                note (caught, slot != nullptr ? "channel \"" + (slot->label.isNotEmpty() ? slot->label : slot->file.getFileNameWithoutExtension()) + "\"'s effects"
+                                              : group + ": a channel's effects");
+            }
+    }
+    for (int i = 0; i < LiveSet::maxInputs; ++i)
+        if (inputEngines[(size_t) i] != nullptr)
+        {
+            const auto name = i < (int) liveSet.inputs.size() ? "input \"" + liveSet.inputs[(size_t) i].name + "\"" : juce::String ("an input");
+            note (inputEngines[(size_t) i]->getFx().takeCaught(), name + "'s effects");
+            note (inputEngines[(size_t) i]->takeInsertCaught(),
+                  name + "'s plug-in" + (i < (int) liveSet.inputs.size() ? plugName (liveSet.inputs[(size_t) i].insertName) : juce::String()));
+        }
+    for (int i = 0; i < LiveSet::maxInstruments; ++i)
+        if (instrumentEngines[(size_t) i] != nullptr)
+        {
+            juce::String name = "an instrument", plugin;
+            if (i < (int) liveSet.instruments.size())
+            {
+                const auto& inst = liveSet.instruments[(size_t) i];
+                name = "instrument \"" + (inst.label.isNotEmpty() ? inst.label : inst.name) + "\"";
+                plugin = inst.name;
+            }
+            note (instrumentEngines[(size_t) i]->getFx().takeCaught(), name + "'s effects");
+            note (instrumentEngines[(size_t) i]->takePluginCaught(), name + " itself" + plugName (plugin));
+        }
+    for (int g = 0; g < LiveSet::maxLiveGroups; ++g)
+        if (liveBuses[(size_t) g] != nullptr)
+            note (liveBuses[(size_t) g]->getFx().takeCaught(),
+                  g < (int) liveSet.liveGroups.size() ? "live group \"" + liveSet.liveGroups[(size_t) g].name + "\"'s effects" : juce::String ("a live group's effects"));
+    note (masterInsert.takeCaught(), "the master plug-in" + plugName (liveSet.masterInsert.name));
+
+    auto text = who.joinIntoString (", ");
+    return text.isNotEmpty() ? text.substring (0, 1).toUpperCase() + text.substring (1) : text;
 }
 
 bool MainComponent::deviceAvailable (const juce::String& type, const juce::String& name)

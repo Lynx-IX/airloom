@@ -344,6 +344,9 @@ public:
     // Safety net: a block that comes out non-finite or far beyond full scale means something
     // ran away; the chain is emptied, the block silenced and this count goes up.
     static inline std::atomic<int> runaways { 0 };
+    // This chain's own catches, so the message can say which one it was.
+    std::atomic<int> caught { 0 };
+    int takeCaught()   { return caught.exchange (0); }
 
 private:
     void clearState();
@@ -422,20 +425,29 @@ private:
     double motionPhase = 0.0;
 };
 
-// A plug-in's output that can't be music (not a number, or past +24 dBFS) is silenced before it
+// Past this (+60 dBFS) a level is a blow-up, not music. Real blow-ups (feedback, a filter
+// going unstable, NaN) climb past it within moments; a very loud but genuine signal - a hot
+// EQ boost into a delay can reach +24 dB inside a chain - stays below it and is left to the
+// master limiter. (At +24 dB this guard used to cut such sounds as "runaways".)
+constexpr float runawayLevel = 1000.0f;
+
+// A plug-in's output that can't be music (not a number, or past runawayLevel) is silenced before it
 // goes anywhere: let through, it could stick in a reverb, a filter or a recorded loop and leave
-// it broken (silent, or roaring) until Airloom restarts. Counted with the effects' runaways.
-inline bool silenceRunaway (juce::AudioBuffer<float>& buffer, int start, int numSamples)
+// it broken (silent, or roaring) until Airloom restarts. Counted with the effects' runaways,
+// and in 'own' (the plug-in's count) if given.
+inline bool silenceRunaway (juce::AudioBuffer<float>& buffer, int start, int numSamples, std::atomic<int>* own = nullptr)
 {
     const int channels = juce::jmin (2, buffer.getNumChannels());
     for (int ch = 0; ch < channels; ++ch)
     {
         const float* d = buffer.getReadPointer (ch, start);
         for (int i = 0; i < numSamples; ++i)
-            if (! (std::abs (d[i]) < 16.0f))   // also catches NaN
+            if (! (std::abs (d[i]) < runawayLevel))   // also catches NaN
             {
                 for (int c = 0; c < buffer.getNumChannels(); ++c)
                     buffer.clear (c, start, numSamples);
+                if (own != nullptr)
+                    ++*own;
                 ++FxChain::runaways;
                 return true;
             }

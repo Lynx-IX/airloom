@@ -228,6 +228,8 @@ public:
     }
     void setLayout (const PadLayout& newLayout);
     FxChain& getFx()                  { return fx; }
+    // How many blocks the instrument plug-in itself had silenced as runaways since last asked.
+    int takePluginCaught()            { return pluginCaught.exchange (0); }
 
     // A keyboard or Fire unplugged mid-note never sends its note-offs: let every note go
     // (sustain pedal up, then all notes off). Message thread.
@@ -273,6 +275,7 @@ private:
 
     std::unique_ptr<juce::AudioPluginInstance> plugin;   // swapped under pluginLock
     std::atomic<int> guardName { -1 };                   // its name for the crash handler (PluginGuard)
+    std::atomic<int> pluginCaught { 0 };
     juce::SpinLock pluginLock;
     juce::AudioBuffer<float> pluginBuffer, stereo;       // audio thread (swapped under pluginLock)
     juce::MidiMessageCollector collector;

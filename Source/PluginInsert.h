@@ -77,7 +77,7 @@ public:
                 const PluginGuard::Inside inside (PluginGuard::inAudio, guardName.load (std::memory_order_relaxed));
                 plugin->processBlock (view, noMidi);
             }
-            silenceRunaway (view, 0, n);
+            silenceRunaway (view, 0, n, &caught);
 
             stereo.copyFrom (0, startSample + done, view, 0, 0, n);
             stereo.copyFrom (1, startSample + done, view, stereoOut ? 1 : 0, 0, n);
@@ -85,7 +85,11 @@ public:
         }
     }
 
+    // How many blocks this plug-in had silenced as runaways since last asked (message thread).
+    int takeCaught()   { return caught.exchange (0); }
+
 private:
+    std::atomic<int> caught { 0 };
     static int channelsFor (juce::AudioPluginInstance& p)
     {
         return juce::jmax (2, p.getTotalNumInputChannels(), p.getTotalNumOutputChannels());

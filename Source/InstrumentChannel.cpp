@@ -224,7 +224,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
             const PluginGuard::Inside inside (PluginGuard::inAudio, guardName.load (std::memory_order_relaxed));
             plugin->processBlock (view, midi);
         }
-        silenceRunaway (view, 0, n);
+        silenceRunaway (view, 0, n, &pluginCaught);
 
         stereo.copyFrom (0, 0, view, 0, 0, n);
         stereo.copyFrom (1, 0, view, plugin->getTotalNumOutputChannels() > 1 ? 1 : 0, 0, n);

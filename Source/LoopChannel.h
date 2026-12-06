@@ -64,6 +64,10 @@ public:
     // An effect plug-in on the whole row, after its built-in effects.
     PluginInsert& getInsert()   { return insert; }
 
+    // A channel's own effects (for naming one that ran away): the chain, and the channel using it.
+    FxChain& channelFxAt (int k)          { return channelFx[(size_t) k]; }
+    int channelFxOwner (int k) const      { return fxOwners[(size_t) k].load(); }
+
     // Peak levels since the last call, for the meters.
     std::pair<float, float> takePeaks()  { return { peakL.exchange (0.0f), peakR.exchange (0.0f) }; }
 

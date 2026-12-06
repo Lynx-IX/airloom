@@ -1149,6 +1149,39 @@ namespace FxSelfTest
             check (block.getMagnitude (0, 512) == 0.0f, "A channel effects slot handed to another channel starts with empty tails");
         }
 
+        // ---- A very loud but genuine sound isn't a runaway ----
+        // (A bass with +15 dB of low EQ into a delay reached +24 dB, which the old guard cut.)
+        {
+            FxSettings s;
+            s.eqOn = true;
+            s.eqLowDb = 15.0;
+            s.delayOn = true;
+            s.delayFeedback = 0.6;
+            s.delayMix = 0.85;
+            FxChain chain;
+            chain.prepare (48000.0, 512);
+            chain.setSettings (s);
+            juce::AudioBuffer<float> block (2, 512);
+            const int before = FxChain::runaways.load();
+            double phase = 0.0;
+            float peak = 0.0f;
+            for (int b = 0; b < 400; ++b)
+            {
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float x = 1.5f * (float) std::sin (phase);   // already hot, as a synth can be
+                    phase += 2.0 * juce::MathConstants<double>::pi * 45.0 / 48000.0;
+                    block.setSample (0, i, x);
+                    block.setSample (1, i, x);
+                }
+                chain.process (block, 0, 512);
+                peak = juce::jmax (peak, block.getMagnitude (0, 512));
+            }
+            check (FxChain::runaways.load() == before && chain.takeCaught() == 0 && peak > 4.0f,
+                   "A very loud but genuine sound (" + juce::String (juce::Decibels::gainToDecibels (peak), 1)
+                   + " dB) passes the runaway guard; only blow-ups are cut");
+        }
+
         // ---- The Fire's VOLUME knob: relative steps, moving every fader by the same dB ----
         {
             const bool steps = MidiMap::relativeSteps (1) == 1 && MidiMap::relativeSteps (3) == 3

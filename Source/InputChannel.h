@@ -41,6 +41,7 @@ public:
         return insert.setPlugin (std::move (plugin));
     }
     juce::AudioPluginInstance* getInsert() const   { return insert.getPlugin(); }
+    int takeInsertCaught()                         { return insert.takeCaught(); }
 
     // Input level (before effects and fader) since the last call, for the meter.
     std::pair<float, float> takePeaks()  { return { peakL.exchange (0.0f), peakR.exchange (0.0f) }; }
