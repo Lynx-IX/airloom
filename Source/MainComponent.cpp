@@ -2297,9 +2297,22 @@ void MainComponent::newSet()
 
 void MainComponent::openSet()
 {
+    // Start where the sets are: beside this set, else beside the last one opened, else Music\Airloom Sets.
+    // (With no folder given, Windows opened wherever it was last - often Downloads.)
+    juce::File startDir;
+    if (liveSet.file.existsAsFile())
+        startDir = liveSet.getFolder().getParentDirectory();
+    for (const auto& path : recentSets())
+        if (startDir == juce::File() && juce::File (path).existsAsFile())
+            startDir = juce::File (path).getParentDirectory().getParentDirectory();
+    if (startDir == juce::File() || ! startDir.isDirectory())
+    {
+        const auto music = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+        startDir = music.getChildFile ("Airloom Sets").isDirectory() ? music.getChildFile ("Airloom Sets") : music;
+    }
+
     fileChooser = std::make_unique<juce::FileChooser> ("Open a set (or a set packed into one file)",
-                                                       liveSet.getFolder().getParentDirectory(),
-                                                       LiveSet::openPattern());
+                                                       startDir, LiveSet::openPattern());
 
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc)
