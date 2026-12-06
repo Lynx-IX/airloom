@@ -277,6 +277,10 @@ private:
     FxSettings pending, current;
     std::atomic<bool> changed { true };
     juce::SmoothedValue<float> returnGain;
+    // Nothing sent and nothing heard for a second (longer than any pre-delay): the reverb isn't run.
+    bool resting = false;
+    int quietSamples = 0;
+    double sampleRate = 44100.0;
 };
 
 // FREEZE: holds what was just played as an endless pad to play over. A reverb
@@ -303,6 +307,9 @@ private:
     AmbientReverb reverb;
     double sampleRate = 44100.0;
     float level = 0.0f, listen = 1.0f;
+    // Silence in and nothing ringing for a second, not held: the reverb isn't run.
+    bool resting = false;
+    int quietSamples = 0;
     std::atomic<bool> sounding { false };
 };
 

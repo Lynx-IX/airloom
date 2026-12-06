@@ -357,6 +357,23 @@ namespace FxSelfTest
                 }
                 check (tail > 0.001f && SpaceReverb::bus.getMagnitude (0, 0, block) == 0.0f,
                        "Space returns what was sent as reverb (peak " + juce::String (tail, 3) + ") and empties its bus");
+
+                // After a long silence it rests (to save CPU) - and wakes for the next send, tail and all.
+                for (int b = 0; b < (int) (sr * 20.0 / block); ++b)
+                {
+                    out.clear();
+                    space.process (out, 0, block);
+                }
+                SpaceReverb::addToBus (0, 0, &one, 1, 1.0f);
+                SpaceReverb::addToBus (1, 0, &one, 1, 1.0f);
+                float again = 0.0f;
+                for (int b = 0; b < 100; ++b)
+                {
+                    out.clear();
+                    space.process (out, 0, block);
+                    again = juce::jmax (again, out.getMagnitude (0, 0, block));
+                }
+                check (again > tail * 0.5f, "Space wakes from resting for the next send (peak " + juce::String (again, 3) + ")");
             }
 
             // Every knob is saved and loaded by name, and MIDI finds it by the same name.

@@ -206,17 +206,31 @@ namespace Perform
                 repeatMix.setTargetValue (0.0f);
             }
 
+            float* l = buffer.getWritePointer (0, start);
+            float* r = buffer.getWritePointer (1, start);
+
+            // Everything live goes into the history, repeating or not (a block copy, in up to two parts round the ring).
+            const int firstWrite = writeAt;
+            for (int done = 0; done < num;)
+            {
+                const int at = (firstWrite + done) % H;
+                const int n = juce::jmin (num - done, H - at);
+                history.copyFrom (0, at, l + done, n);
+                history.copyFrom (1, at, r + done, n);
+                done += n;
+            }
+            writeAt = (firstWrite + num) % H;
+
+            if (! repeating)
+            {
+                repeatMix.skip (num);
+                return;
+            }
+
             for (int i = 0; i < num; ++i)
             {
                 const juce::int64 t = clock + i;
-                float* l = buffer.getWritePointer (0, start);
-                float* r = buffer.getWritePointer (1, start);
-
-                // Everything live goes into the history, repeating or not.
-                history.setSample (0, writeAt, l[i]);
-                history.setSample (1, writeAt, r[i]);
-                const int wroteAt = writeAt;
-                writeAt = (writeAt + 1) % H;
+                const int wroteAt = (firstWrite + i) % H;
 
                 const float mix = repeatMix.getNextValue();
                 if (! repeating)

@@ -40,25 +40,38 @@ public:
     void finish (juce::AudioBuffer<float>& out, int startSample, int numSamples)
     {
         const int n = juce::jmin (numSamples, main.getNumSamples());
+        gain.setTargetValue (muted ? 0.0f : targetGain.load());
+
+        // Nothing played into the group (most groups, most of the time) and no effect still
+        // ringing: there's nothing to process or add.
+        if (! fx.needsTail()
+            && juce::jmax (main.getMagnitude (0, 0, n), main.getMagnitude (1, 0, n),
+                           send.getMagnitude (0, 0, n), send.getMagnitude (1, 0, n)) == 0.0f)
+        {
+            gain.skip (n);
+            return;
+        }
 
         if (fx.isActive() || fx.needsTail())
             fx.process (main, 0, n);
         for (int ch = 0; ch < 2; ++ch)
             send.addFrom (ch, 0, main, ch, 0, n, fx.getSpaceSend());
 
-        gain.setTargetValue (muted ? 0.0f : targetGain.load());
         const bool duck = ducked.load();
         float duckBlock[256];
+        float* mainL = main.getWritePointer (0);
+        float* mainR = main.getWritePointer (1);
+        float* sendL = send.getWritePointer (0);
+        float* sendR = send.getWritePointer (1);
         for (int i = 0; i < n; ++i)
         {
             if (duck && i % 256 == 0)
                 Perform::duckGains (duckBlock, juce::jmin (256, n - i), LoopPlayer::blockClock.load() + i);
             const float g = gain.getNextValue() * (duck ? duckBlock[i % 256] : 1.0f);
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                main.setSample (ch, i, main.getSample (ch, i) * g);
-                send.setSample (ch, i, send.getSample (ch, i) * g);
-            }
+            mainL[i] *= g;
+            mainR[i] *= g;
+            sendL[i] *= g;
+            sendR[i] *= g;
         }
 
         peakL = juce::jmax (peakL.load(), main.getMagnitude (0, 0, n));

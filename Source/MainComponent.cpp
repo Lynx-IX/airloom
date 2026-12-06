@@ -9247,13 +9247,12 @@ void MainComponent::updateRenderer()
     auto* peer = getPeer();
     if (peer == nullptr)
         return;
-    const auto renderers = peer->getAvailableRenderingEngines();
     if (defaultRenderer < 0 || peer != rendererPeer)
     {
         rendererPeer = peer;
         defaultRenderer = peer->getCurrentRenderingEngine();   // what JUCE picked for a new window
     }
-    const int want = captureFriendly ? renderers.indexOf ("Software Renderer") : defaultRenderer;
+    const int want = captureFriendly ? peer->getAvailableRenderingEngines().indexOf ("Software Renderer") : defaultRenderer;
     if (want >= 0 && peer->getCurrentRenderingEngine() != want)
     {
         peer->setCurrentRenderingEngine (want);

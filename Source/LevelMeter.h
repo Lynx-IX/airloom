@@ -90,12 +90,31 @@ private:
 
             if (peak >= hold[ch]) { hold[ch] = peak; holdFrames[ch] = 45; }
             else if (--holdFrames[ch] <= 0) hold[ch] *= 0.9f;
+
+            // Below -80 dB is off the bottom of the scale: settle at zero.
+            if (display[ch] < 1.0e-4f) display[ch] = 0.0f;
+            if (hold[ch] < 1.0e-4f)    hold[ch] = 0.0f;
         }
-        repaint();
+
+        // Drawn again only when what it shows has moved (silent meters cost nothing).
+        bool moved = false;
+        for (size_t ch = 0; ch < 2; ++ch)
+        {
+            const float level = toProportion (display[ch]), held = toProportion (hold[ch]);
+            if (std::abs (level - shownLevel[ch]) > 0.002f || std::abs (held - shownHold[ch]) > 0.002f)
+            {
+                shownLevel[ch] = level;
+                shownHold[ch] = held;
+                moved = true;
+            }
+        }
+        if (moved)
+            repaint();
     }
 
     std::array<std::atomic<float>, 2> pending { 0.0f, 0.0f };
     std::array<float, 2> display { 0.0f, 0.0f };
     std::array<float, 2> hold { 0.0f, 0.0f };
     std::array<int, 2> holdFrames { 0, 0 };
+    std::array<float, 2> shownLevel { -1.0f, -1.0f }, shownHold { -1.0f, -1.0f };
 };

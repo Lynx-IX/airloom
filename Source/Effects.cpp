@@ -423,6 +423,9 @@ void SpaceReverb::prepare (double sampleRate, int maxBlockSize)
     reverb.prepare (sampleRate);
     returnGain.reset (sampleRate, 0.05);
     changed = true;
+    this->sampleRate = sampleRate;
+    resting = false;
+    quietSamples = 0;
 }
 
 void SpaceReverb::setSettings (const FxSettings& settings)
@@ -456,19 +459,33 @@ void SpaceReverb::process (juce::AudioBuffer<float>& out, int startSample, int n
         return;
 
     returnGain.setTargetValue (current.reverbOn ? (float) current.reverbMix * 0.6f : 0.0f);
+    const float inPeak = juce::jmax (bus.getMagnitude (0, 0, n), bus.getMagnitude (1, 0, n));
+
+    // Nothing sent and the last tail has died away: the reverb would only make silence.
+    if (resting && inPeak < 1.0e-7f)
+    {
+        returnGain.skip (n);
+        bus.clear (0, n);
+        return;
+    }
+
     const float* sendL = bus.getReadPointer (0);
     const float* sendR = bus.getReadPointer (1);
     float* left = out.getWritePointer (0, startSample);
     float* right = out.getWritePointer (1, startSample);
+    float wetPeak = 0.0f;
 
     for (int i = 0; i < n; ++i)
     {
         float wetL, wetR;
         reverb.tick (0.5f * (sendL[i] + sendR[i]), wetL, wetR);
+        wetPeak = juce::jmax (wetPeak, std::abs (wetL), std::abs (wetR));
         const float g = returnGain.getNextValue();
         left[i] += wetL * g;
         right[i] += wetR * g;
     }
+    quietSamples = inPeak < 1.0e-7f && wetPeak < 1.0e-5f ? quietSamples + n : 0;   // -100 dB
+    resting = quietSamples >= (int) sampleRate;
 
     bus.clear (0, n);
 }
@@ -484,6 +501,8 @@ void FreezeHold::prepare (double newSampleRate)
     level = 0.0f;
     listen = 1.0f;
     sounding = false;
+    resting = false;
+    quietSamples = 0;
 }
 
 void FreezeHold::process (juce::AudioBuffer<float>& buffer, int startSample, int numSamples)
@@ -503,8 +522,18 @@ void FreezeHold::process (juce::AudioBuffer<float>& buffer, int startSample, int
     // Stays frozen until the pad has faded right out.
     reverb.setFrozen (hold || level > 0.0f);
 
+    // Silence coming in, nothing held or fading and the reverb's tail gone: nothing to listen to.
+    const float inPeak = juce::jmax (buffer.getMagnitude (0, startSample, numSamples), buffer.getMagnitude (1, startSample, numSamples));
+    if (resting && ! hold && level <= 0.0f && inPeak < 1.0e-7f)
+    {
+        listen = juce::jmin (1.0f, listen + listenStep * (float) numSamples);
+        sounding = false;
+        return;
+    }
+
     float* left = buffer.getWritePointer (0, startSample);
     float* right = buffer.getWritePointer (1, startSample);
+    float wetPeak = 0.0f;
 
     for (int n = 0; n < numSamples; ++n)
     {
@@ -522,6 +551,7 @@ void FreezeHold::process (juce::AudioBuffer<float>& buffer, int startSample, int
 
         float wetL, wetR;
         reverb.tick (0.5f * (left[n] + right[n]) * listen, wetL, wetR);
+        wetPeak = juce::jmax (wetPeak, std::abs (wetL), std::abs (wetR));
 
         const float g = level * level * (3.0f - 2.0f * level) * outputGain;   // smooth fades both ways
         left[n] += wetL * g;
@@ -529,6 +559,8 @@ void FreezeHold::process (juce::AudioBuffer<float>& buffer, int startSample, int
     }
 
     sounding = hold || level > 0.0f;
+    quietSamples = ! sounding && inPeak < 1.0e-7f && wetPeak < 1.0e-5f ? quietSamples + numSamples : 0;
+    resting = quietSamples >= (int) sampleRate;
 }
 
 //==============================================================================
