@@ -47,6 +47,7 @@ class TestInstrument : public juce::AudioPluginInstance
 public:
     int blocksRun = 0;
     bool sawAllNotesOff = false;
+    std::vector<std::pair<int, int>> pedal;   // the sustain pedal messages it got: (channel, value)
 
     const juce::String getName() const override                            { return "Test instrument"; }
     void prepareToPlay (double, int) override                              {}
@@ -55,7 +56,12 @@ public:
     {
         ++blocksRun;
         for (const auto meta : midi)
-            sawAllNotesOff |= meta.getMessage().isAllNotesOff();
+        {
+            const auto m = meta.getMessage();
+            sawAllNotesOff |= m.isAllNotesOff();
+            if (m.isController() && m.getControllerNumber() == 64)
+                pedal.push_back ({ m.getChannel(), m.getControllerValue() });
+        }
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
             juce::FloatVectorOperations::fill (buffer.getWritePointer (ch), 0.25f, buffer.getNumSamples());
     }
@@ -2103,6 +2109,102 @@ namespace FxSelfTest
             check (rests && armedRuns && wakes && groupMuted && ! inst.isResting(),
                    "A muted instrument (or one in a muted group) rests once faded out, keeps running while armed, "
                    "and wakes with all notes off");
+            inst.takePlugin();
+        }
+
+        // ---- The sustain pedal: which pedal reaches which instrument, and nothing hangs ----
+        {
+            InstrumentChannel inst;
+            inst.prepare (48000.0, 512);
+            auto owned = std::make_unique<TestInstrument>();
+            auto* test = owned.get();
+            inst.setPlugin (std::move (owned));
+            juce::AudioBuffer<float> out (2, 512), rec (2, 512);
+            auto run = [&] (int blocks) { for (int b = 0; b < blocks; ++b) { out.clear(); rec.clear(); inst.process (out, 0, 512, rec); } };
+            auto now = [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; };
+            auto send = [&] (const juce::String& device, const juce::String& id, juce::MidiMessage m)
+            {
+                inst.handleMidi (device, id, m.withTimeStamp (now()));
+                run (1);
+            };
+            auto pedalCC = [] (int ch, int v) { return juce::MidiMessage::controllerEvent (ch, 64, v); };
+            auto take = [&] { auto p = test->pedal; test->pedal.clear(); return p; };
+            using P = std::vector<std::pair<int, int>>;
+            run (2);
+
+            // By default the keyboard's own pedal holds the notes, values in between and all.
+            InstrumentChannel::MidiSource keys { "MPK mini 3", "port-D", true, {} };
+            inst.setMidiSource (keys);
+            send ("MPK mini 3", "port-D", pedalCC (1, 127));
+            send ("MPK mini 3", "port-D", pedalCC (1, 40));
+            const bool ownPedal = take() == P { { 1, 127 }, { 1, 40 } };
+            send ("Other keys", "port-E", pedalCC (1, 127));
+            send ("FL STUDIO FIRE", "port-F", pedalCC (1, 127));
+            const bool othersIgnored = take().empty();
+
+            // Turned off while held: the pedal goes up, and it no longer reaches the instrument.
+            send ("MPK mini 3", "port-D", pedalCC (1, 127));
+            take();
+            InstrumentChannel::Pedal off;
+            off.on = false;
+            inst.setPedal (off);
+            run (1);
+            const auto letUp = take();
+            send ("MPK mini 3", "port-D", pedalCC (1, 127));
+            const bool offWorks = letUp.size() == 16 && letUp[0].second == 0 && take().empty() && ! inst.pedalHeld();
+
+            // A pedal on another controller, following the channel the keys play on.
+            InstrumentChannel::Pedal box;
+            box.from = InstrumentChannel::Pedal::device;
+            box.source = { "Pedal box", "port-P", true, {} };
+            inst.setPedal (box);
+            run (1);
+            take();
+            send ("MPK mini 3", "port-D", juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100));
+            send ("Pedal box", "port-P", pedalCC (1, 127));
+            send ("MPK mini 3", "port-D", pedalCC (2, 127));
+            const bool otherDevice = take() == P { { 2, 127 } };
+
+            // A backwards pedal is turned round (its in-between values too).
+            InstrumentChannel::setReversedPedals ({ "Pedal box" });
+            send ("2 - Pedal box", "port-P", pedalCC (1, 0));
+            send ("Pedal box", "port-P", pedalCC (1, 40));
+            InstrumentChannel::setReversedPedals ({});
+            const bool reversed = take() == P { { 2, 127 }, { 2, 87 } };
+
+            // Learned to an Airloom control, it doesn't sustain.
+            InstrumentChannel::setLearnedPedals ({ MidiBinding { "Pedal box", false, 64, 0 } });
+            send ("Pedal box", "port-P", pedalCC (1, 127));
+            const bool learned = take().empty();
+            InstrumentChannel::setLearnedPedals ({});
+
+            // Muted (resting) with the pedal down: it wakes with everything off, then the pedal down again.
+            send ("Pedal box", "port-P", pedalCC (1, 127));
+            take();
+            inst.setMuted (true);
+            run (40);
+            inst.setMuted (false);
+            run (1);
+            const auto woke = take();
+            const bool wakeHolds = ! woke.empty() && woke.back() == std::pair<int, int> (2, 127) && woke.front().second == 0;
+
+            // A new plug-in while the pedal is down is held too; letting everything go lets the pedal up.
+            auto second = std::make_unique<TestInstrument>();
+            auto* test2 = second.get();
+            auto first = inst.setPlugin (std::move (second));
+            run (1);
+            const bool newHeld = test2->pedal == P { { 2, 127 } };
+            inst.releaseAllNotes();
+            run (1);
+            const bool released = ! inst.pedalHeld() && ! test2->pedal.empty() && test2->pedal.back().second == 0;
+
+            check (ownPedal && othersIgnored, "The sustain pedal reaches an instrument from its own keyboard (half-pedal values too), not from others or a Fire");
+            check (offWorks, "Turning sustain off lets a held pedal up, and the pedal no longer reaches it");
+            check (otherDevice, "A pedal on another controller sustains, on the keys' channel; the keyboard's own pedal then doesn't");
+            check (reversed, "A backwards pedal is turned round, in-between values too");
+            check (learned, "A pedal learned to an Airloom control doesn't sustain");
+            check (wakeHolds, "A muted instrument wakes with notes off, then the pedal down again if it's still held");
+            check (newHeld && released, "A new plug-in gets a held pedal; letting all notes go lets the pedal up");
             inst.takePlugin();
         }
 

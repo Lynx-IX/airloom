@@ -59,6 +59,14 @@ std::unique_ptr<juce::AudioPluginInstance> InstrumentChannel::setPlugin (std::un
     if (newPlugin != nullptr)
         newPlugin->releaseResources();
 
+    // A pedal held down while the instrument changes holds the new one's notes too.
+    if (const int held = pedalValue.load(); held > 0 && plugin != nullptr)
+    {
+        auto m = juce::MidiMessage::controllerEvent (pedalChannel.load(), 64, held);
+        m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+        collector.addMessageToQueue (m);
+    }
+
     return newPlugin;   // the previous plugin; the caller frees it off the audio thread
 }
 
@@ -66,6 +74,64 @@ void InstrumentChannel::setMidiSource (const MidiSource& source)
 {
     const juce::SpinLock::ScopedLockType sl (configLock);
     midiSource = source;
+}
+
+void InstrumentChannel::setPedal (const Pedal& newPedal)
+{
+    bool changed = false;
+    {
+        const juce::SpinLock::ScopedLockType sl (configLock);
+        changed = pedal.on != newPedal.on || pedal.from != newPedal.from
+               || (newPedal.from == Pedal::device && (pedal.source.id != newPedal.source.id || pedal.source.name != newPedal.source.name));
+        pedal = newPedal;
+    }
+    if (changed)
+        pedalUp();
+}
+
+void InstrumentChannel::pedalUp()
+{
+    pedalValue = 0;
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    for (int ch = 1; ch <= 16; ++ch)
+    {
+        auto m = juce::MidiMessage::controllerEvent (ch, 64, 0);
+        m.setTimeStamp (now);
+        collector.addMessageToQueue (m);
+    }
+}
+
+void InstrumentChannel::handlePedal (const juce::String& deviceName, const juce::String& deviceId, const juce::MidiMessage& m,
+                                     const MidiSource& keys, const Pedal& settings)
+{
+    // A Fire has no pedal socket, and its controls have other jobs.
+    if (! settings.on || deviceName.containsIgnoreCase ("FIRE"))
+        return;
+
+    const bool keysHere = playsFrom (keys, deviceName, deviceId);
+    const bool fromHere = settings.from == Pedal::anyController ? true
+                        : settings.from == Pedal::device        ? playsFrom (settings.source, deviceName, deviceId)
+                                                                : keysHere;
+    if (! fromHere)
+        return;
+
+    int value = m.getControllerValue();
+    {
+        const juce::SpinLock::ScopedLockType sl (pedalLock());
+        for (const auto& b : learnedPedals())
+            if (b.matches (deviceName, m))
+                return;   // this pedal works an Airloom control instead
+        if (reversedPedals().contains (baseName (deviceName), true))
+            value = 127 - value;
+    }
+
+    // On the keys' own channel; a pedal on another controller follows the channel the keys play on.
+    const int channel = keysHere ? m.getChannel() : noteChannel.load();
+    pedalValue = value;
+    pedalChannel = channel;
+    auto out = juce::MidiMessage::controllerEvent (channel, 64, value);
+    out.setTimeStamp (m.getTimeStamp());
+    collector.addMessageToQueue (out);
 }
 
 void InstrumentChannel::setLayout (const PadLayout& newLayout)
@@ -82,10 +148,19 @@ void InstrumentChannel::handleMidi (const juce::String& deviceName, const juce::
 
     MidiSource source;
     PadLayout pads;
+    Pedal pedalSettings;
     {
         const juce::SpinLock::ScopedLockType sl (configLock);
         source = midiSource;
         pads = layout;
+        pedalSettings = pedal;
+    }
+
+    // The sustain pedal may come from a controller other than the keys.
+    if (m.isController() && m.getControllerNumber() == 64)
+    {
+        handlePedal (deviceName, deviceId, m, source, pedalSettings);
+        return;
     }
 
     if (! playsFrom (source, deviceName, deviceId))
@@ -136,6 +211,7 @@ void InstrumentChannel::handleMidi (const juce::String& deviceName, const juce::
         }
         if (note < 0)
             return;
+        noteChannel = m.getChannel();
         auto out = m.isNoteOn() ? juce::MidiMessage::noteOn (m.getChannel(), note, m.getVelocity())
                                 : juce::MidiMessage::noteOff (m.getChannel(), note, m.getVelocity());
         out.setTimeStamp (m.getTimeStamp());
@@ -153,6 +229,7 @@ void InstrumentChannel::releaseAllNotes()
         const juce::SpinLock::ScopedLockType sl (keyboardLock);
         keyboardNotes = KeyboardNotes();
     }
+    pedalValue = 0;
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     auto send = [&] (juce::MidiMessage m)
     {
@@ -216,6 +293,11 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
                 midi.addEvent (juce::MidiMessage::controllerEvent (ch, 64, 0), 0);   // sustain pedal up
                 midi.addEvent (juce::MidiMessage::allNotesOff (ch), 0);
             }
+
+        // Woken with the pedal still down: it holds from here on.
+        if (waking && done == 0)
+            if (const int held = pedalValue.load(); held > 0)
+                midi.addEvent (juce::MidiMessage::controllerEvent (pedalChannel.load(), 64, held), 0);
 
         // A view onto the preallocated buffer at this chunk's length: no allocation.
         juce::AudioBuffer<float> view (pluginBuffer.getArrayOfWritePointers(), pluginChannels, n);

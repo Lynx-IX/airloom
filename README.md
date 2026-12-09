@@ -251,6 +251,15 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
   you press is a right note. *Any key* plays everything as it comes.
 - *Play from* (in its menu) limits an instrument to one controller, e.g. one keyboard for a pad and another for a
   lead.
+- **Sustain pedal** (in its menu): any controller's sustain pedal (CC 64) holds the instrument's notes - the plug-in
+  itself does the holding, so pianos that know half-pedalling get the in-between values too. Untick *Sustain pedal
+  holds its notes* for instruments the pedal should leave alone (a bass, say). The pedal comes from the keyboard that
+  plays the instrument, or pick *Any controller* or the controller it's plugged into, if that's another one. A pedal
+  that holds notes until you press it works backwards: tick *The pedal on ... works backwards* (kept for each
+  controller on this computer). Turning sustain off, changing where the pedal or the notes come from, Stop all,
+  opening a set or unplugging a controller lets the pedal up, so nothing hangs. If you give the pedal to an Airloom
+  control with MIDI learn (as a footswitch for REC, say), it stops sustaining; the menu then reads *Pedal is on
+  REC: give it back to sustain*, which clears that assignment.
 - The plug-in and all its settings are saved with the set and reload when you open it. Instruments also receive the
   set's BPM, so their own synced delays and arpeggiators follow TAP.
 

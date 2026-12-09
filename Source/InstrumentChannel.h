@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Effects.h"
+#include "MidiMap.h"
 
 // How the Akai Fire's 4x16 pads map to notes: a scale laid out left to right,
 // each row up starting a few scale steps higher (like an in-key Push layout).
@@ -204,6 +205,32 @@ public:
     };
     void setMidiSource (const MidiSource& source);
 
+    // The sustain pedal (CC 64). The plug-in holds the notes itself; Airloom decides which pedal
+    // reaches it, turns a backwards pedal the right way round, and lets it up whenever the pedal
+    // could be left down (so nothing hangs). Values in between pass through, for half-pedalling.
+    struct Pedal
+    {
+        bool on = true;                 // the instrument responds to the sustain pedal
+        enum From { ownKeys, anyController, device } from = ownKeys;
+        MidiSource source;              // for 'device': the controller the pedal is plugged into
+    };
+    void setPedal (const Pedal& newPedal);   // message thread; a pedal held while it changes is let up
+    void pedalUp();                          // message thread: the plug-in's pedal goes up
+    bool pedalHeld() const   { return pedalValue.load() >= 64; }
+
+    // Controllers whose pedal works backwards, by name without Windows' number (see baseName).
+    static void setReversedPedals (const juce::StringArray& baseNames)
+    {
+        const juce::SpinLock::ScopedLockType sl (pedalLock());
+        reversedPedals() = baseNames;
+    }
+    // Pedals given to an Airloom control with MIDI learn (a footswitch for the looper, say): they don't sustain.
+    static void setLearnedPedals (const std::vector<MidiBinding>& bindings)
+    {
+        const juce::SpinLock::ScopedLockType sl (pedalLock());
+        learnedPedals() = bindings;
+    }
+
     // "3 - FL STUDIO FIRE" -> "FL STUDIO FIRE": the name without Windows' number.
     static juce::String baseName (const juce::String& deviceName)
     {
@@ -255,6 +282,9 @@ public:
     }
     static juce::SpinLock& padsElsewhereLock()     { static juce::SpinLock l; return l; }
     static juce::StringArray& padsElsewhereIds()   { static juce::StringArray ids; return ids; }
+    static juce::SpinLock& pedalLock()                    { static juce::SpinLock l; return l; }
+    static juce::StringArray& reversedPedals()            { static juce::StringArray names; return names; }
+    static std::vector<MidiBinding>& learnedPedals()      { static std::vector<MidiBinding> b; return b; }
 
 private:
     // Gives plugins the set's tempo, so their own synced effects follow it.
@@ -287,6 +317,13 @@ private:
     MidiSource midiSource;
     PadLayout layout;
     std::array<int, 64> padNotes;                        // the note each held pad started (Fire's MIDI thread)
+    Pedal pedal;                                         // under configLock
+    std::atomic<int> pedalValue { 0 };                   // the pedal as last sent to the plug-in (0 = up)
+    std::atomic<int> pedalChannel { 1 };                 // ... and the channel it went on
+    std::atomic<int> noteChannel { 1 };                  // the channel its keys last played on
+
+    void handlePedal (const juce::String& deviceName, const juce::String& deviceId, const juce::MidiMessage& m,
+                      const MidiSource& keys, const Pedal& settings);
     juce::SpinLock keyboardLock;
     KeyboardNotes keyboardNotes;                         // keyboards' notes, kept in key or not (under keyboardLock)
 

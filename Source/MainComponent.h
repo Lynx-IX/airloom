@@ -407,6 +407,14 @@ private:
     // also picks up a device's new name after Windows renames it.
     InstrumentChannel::MidiSource midiSourceFor (int instrument) const;
     void updateMidiSources();
+    InstrumentChannel::Pedal pedalFor (int instrument) const;
+    // Sustain pedals given to Airloom controls with MIDI learn: (target, control). They don't sustain.
+    std::vector<std::pair<juce::String, MidiBinding>> pedalControls() const;
+    std::vector<std::pair<juce::String, MidiBinding>> pedalControlsFor (int instrument) const;   // ... those on its pedal
+    void updateLearnedPedals();
+    juce::String learnedPedalsKey;
+    juce::StringArray reversedPedals;   // controllers whose pedal works backwards (by name, without Windows' number)
+    juce::String describeTarget (const juce::String& target) const;   // a MIDI-learn target, as people say it
     juce::String nextLoopLabel (const Row& row) const;
     juce::Array<juce::PluginDescription> instrumentTypes() const;
     juce::String instrumentName (int index) const;

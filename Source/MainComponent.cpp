@@ -120,6 +120,10 @@ MainComponent::MainComponent()
 
     if (auto xml = props->getXmlValue ("midiMap"))
         midiMap.fromXml (*xml);
+    reversedPedals.addTokens (props->getValue ("reversedPedals"), ";", {});
+    reversedPedals.removeEmptyStrings();
+    InstrumentChannel::setReversedPedals (reversedPedals);
+    updateLearnedPedals();
 
     // Groups used to take MidiMix faders and mutes by position; that's gone, as are
     // assignments for the set's controls, which now come with the set itself.
@@ -3010,6 +3014,7 @@ void MainComponent::loadSet (const juce::XmlElement& xml, const juce::File& base
     {
         closeEditor (i);
         instrumentEngines[(size_t) i]->takePlugin();
+        instrumentEngines[(size_t) i]->releaseAllNotes();
         instrumentLoading[(size_t) i] = false;
     }
     for (int i = 0; i < LiveSet::maxInputs; ++i)
@@ -5406,7 +5411,7 @@ juce::String MainComponent::instrumentDetail (int i) const
     const auto from = inst.midiSource.isEmpty() ? juce::String ("All keys")
                     : inst.midiSource + (inst.midiSourceId.isNotEmpty() && ! source.connected ? " (unplugged)" : "");
     return plugin + from + "  -  " + (inst.anyKey ? juce::String ("Any key") : layout.describe() + (inst.keyboardsInKey ? " (keyboards too)" : ""))
-         + (inst.recordWithFx ? juce::String() : "  -  dry");
+         + (inst.recordWithFx ? juce::String() : "  -  dry") + (inst.sustain ? juce::String() : "  -  no sustain");
 }
 
 juce::Array<juce::PluginDescription> MainComponent::instrumentTypes() const
@@ -5788,6 +5793,54 @@ void MainComponent::showInstrumentMenu (int i)
                           false, true);
     m.addSubMenu ("Play from", midiFrom);
 
+    // The sustain pedal: whether it holds this instrument's notes, which controller it's plugged
+    // into, and which pedals work backwards. The plug-in itself holds the notes.
+    using PedalFrom = InstrumentChannel::Pedal::From;
+    juce::Array<juce::MidiDeviceInfo> pedalDevices;
+    juce::StringArray pedalNames;
+    for (const auto& d : devices)
+        if (! d.name.containsIgnoreCase ("FIRE"))
+        {
+            pedalDevices.add (d);
+            pedalNames.addIfNotAlreadyThere (InstrumentChannel::baseName (d.name));
+        }
+    const auto pedal = pedalFor (i);
+    juce::StringArray pedalTargets, pedalUses;
+    for (const auto& [target, binding] : pedalControlsFor (i))
+    {
+        pedalTargets.add (target);
+        pedalUses.addIfNotAlreadyThere (describeTarget (target));
+    }
+    const auto giveBack = "Pedal is on " + pedalUses.joinIntoString (", ") + ": give it back to sustain";
+
+    juce::PopupMenu pedalMenu;
+    pedalMenu.addItem (50, "Sustain pedal holds its notes", true, inst.sustain);
+    pedalMenu.addSectionHeader ("The pedal is plugged into");
+    pedalMenu.addItem (51, "The keyboard that plays it (" + (inst.midiSource.isEmpty() ? juce::String ("any keyboard")
+                                                                                       : InstrumentChannel::baseName (inst.midiSource)) + ")",
+                       inst.sustain, pedal.from == PedalFrom::ownKeys);
+    pedalMenu.addItem (52, "Any controller", inst.sustain, pedal.from == PedalFrom::anyController);
+    for (int d = 0; d < pedalDevices.size(); ++d)
+        pedalMenu.addItem (200 + d, pedalDevices[d].name, inst.sustain,
+                           pedal.from == PedalFrom::device && InstrumentChannel::playsFrom (pedal.source, pedalDevices[d].name, pedalDevices[d].identifier));
+    if (pedal.from == PedalFrom::device && inst.pedalSourceId.isNotEmpty() && ! pedal.source.connected)
+        pedalMenu.addItem (-3, inst.pedalSource + " (not plugged in - the other " + InstrumentChannel::baseName (inst.pedalSource) + " works)", false, true);
+    if (! pedalNames.isEmpty())
+    {
+        pedalMenu.addSectionHeader ("Works backwards (notes hold until you press)");
+        for (int n = 0; n < pedalNames.size(); ++n)
+            pedalMenu.addItem (300 + n, "The pedal on " + pedalNames[n] + " works backwards", true, reversedPedals.contains (pedalNames[n], true));
+    }
+    if (! pedalTargets.isEmpty())
+    {
+        pedalMenu.addSeparator();
+        pedalMenu.addItem (55, giveBack);
+    }
+    m.addSubMenu ("Sustain pedal: " + juce::String (! inst.sustain ? "off" : pedalTargets.isEmpty() ? "on" : "on, but the pedal works a control"),
+                  pedalMenu);
+    if (inst.sustain && ! pedalTargets.isEmpty())
+        m.addItem (55, giveBack);
+
     // Its key: names and groups the loops recorded from it, and lays out a Fire's pads. Keyboards
     // play every note unless "Keep keyboards in key" is on.
     juce::PopupMenu root, scale, octave;
@@ -5823,7 +5876,7 @@ void MainComponent::showInstrumentMenu (int i)
     addMoveToGroupMenu (m, inst.group);
     m.addItem (40, "Remove instrument");
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.instrumentStrips[i]), [this, i, types, devices] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.instrumentStrips[i]), [this, i, types, devices, pedalDevices, pedalNames, pedalTargets] (int r)
     {
         if (i >= (int) liveSet.instruments.size() || r == 0)
             return;
@@ -5863,8 +5916,41 @@ void MainComponent::showInstrumentMenu (int i)
             return;
         }
         if (r == 4) in.label = {};
+        // Played from another controller now: notes the old one was holding would never end.
+        if (r == 10 || (r >= 11 && r < 11 + devices.size()))
+            instrumentEngines[(size_t) i]->releaseAllNotes();
         if (r == 10) { in.midiSource = {}; in.midiSourceId = {}; }
         if (r >= 11 && r < 11 + devices.size()) { in.midiSource = devices[r - 11].name; in.midiSourceId = devices[r - 11].identifier; }
+        if (r == 50) in.sustain = ! in.sustain;
+        if (r == 51) in.pedalFrom = 0;
+        if (r == 52) in.pedalFrom = 1;
+        if (r >= 200 && r < 200 + pedalDevices.size())
+        {
+            in.pedalFrom = 2;
+            in.pedalSource = pedalDevices[r - 200].name;
+            in.pedalSourceId = pedalDevices[r - 200].identifier;
+        }
+        if (r >= 300 && r < 300 + pedalNames.size())
+        {
+            const auto name = pedalNames[r - 300];
+            if (reversedPedals.contains (name, true))
+                reversedPedals.removeString (name, true);
+            else
+                reversedPedals.add (name);
+            settings.getUserSettings()->setValue ("reversedPedals", reversedPedals.joinIntoString (";"));
+            InstrumentChannel::setReversedPedals (reversedPedals);
+            for (auto& e : instrumentEngines)   // turned round while held: start from up
+                e->pedalUp();
+            infoMessage = "The pedal on " + name + (reversedPedals.contains (name, true) ? " is turned the right way round"
+                                                                                      : " is read as it comes");
+        }
+        if (r == 55)
+        {
+            for (const auto& t : pedalTargets)
+                midiMap.clear (t);
+            saveMidiMap();
+            infoMessage = "The pedal sustains again (its MIDI assignment is cleared)";
+        }
         if (r == 99) in.anyKey = true;
         if (r >= 100 && r < 112) { in.padRoot = r - 100; in.anyKey = false; }
         if (r >= 120 && r < 120 + PadLayout::numScales) { in.padScale = r - 120; in.anyKey = false; }
@@ -7941,6 +8027,10 @@ void MainComponent::stopAll (double seconds)
     if (looper.getState() == Looper::State::overdubbing)
         stopOverdubbing();
 
+    // Everything stops: instruments' notes too, held or sustained, so nothing rings on.
+    for (auto& e : instrumentEngines)
+        e->releaseAllNotes();
+
     for (auto& r : liveSet.rows)
     {
         if (r.engine >= 0)
@@ -8707,11 +8797,31 @@ void MainComponent::updateMidiSources()
             // Windows renamed it ("FL STUDIO FIRE" -> "3 - FL STUDIO FIRE"): show its name now.
             if (inst.midiSourceId.isNotEmpty() && d.identifier == inst.midiSourceId)
                 inst.midiSource = d.name;
+            if (inst.pedalSourceId.isNotEmpty() && d.identifier == inst.pedalSourceId)
+                inst.pedalSource = d.name;
         }
     }
 
     for (int i = 0; i < (int) liveSet.instruments.size(); ++i)
+    {
         instrumentEngines[(size_t) i]->setMidiSource (midiSourceFor (i));
+        instrumentEngines[(size_t) i]->setPedal (pedalFor (i));
+    }
+}
+
+InstrumentChannel::Pedal MainComponent::pedalFor (int i) const
+{
+    const auto devices = juce::MidiInput::getAvailableDevices();
+    const auto& inst = liveSet.instruments[(size_t) i];
+    InstrumentChannel::Pedal p;
+    p.on = inst.sustain;
+    p.from = (InstrumentChannel::Pedal::From) juce::jlimit (0, 2, inst.pedalFrom);
+    if (p.from == InstrumentChannel::Pedal::device && inst.pedalSource.isEmpty() && inst.pedalSourceId.isEmpty())
+        p.from = InstrumentChannel::Pedal::ownKeys;
+    const bool connected = inst.pedalSourceId.isNotEmpty()
+                        && std::any_of (devices.begin(), devices.end(), [&inst] (const juce::MidiDeviceInfo& d) { return d.identifier == inst.pedalSourceId; });
+    p.source = { inst.pedalSource, inst.pedalSourceId, connected, {} };
+    return p;
 }
 
 void MainComponent::handleMidi (const juce::String& device, const juce::MidiMessage& m)
@@ -9166,6 +9276,7 @@ void MainComponent::applySetMidi()
     // And the set's copy is brought up to date with this computer's, so it's ready to travel.
     liveSet.midi = std::shared_ptr<juce::XmlElement> (midiMap.toXml().release());
     takeover.clear();
+    updateLearnedPedals();
     updateMidiLeds();
 }
 
@@ -9188,7 +9299,94 @@ void MainComponent::saveMidiMap()
     // the computer's, to bring them to another computer (see applySetMidi).
     settings.getUserSettings()->setValue ("midiMap", midiMap.toXml ([] (const juce::String& t) { return ! MidiMap::isSetTarget (t); }).get());
     liveSet.midi = std::shared_ptr<juce::XmlElement> (midiMap.toXml().release());
+    updateLearnedPedals();
     saveSession();
+}
+
+std::vector<std::pair<juce::String, MidiBinding>> MainComponent::pedalControls() const
+{
+    std::vector<std::pair<juce::String, MidiBinding>> found;
+    for (const auto& target : midiMap.getTargets())
+        if (const auto b = midiMap.get (target); b.isValid() && ! b.isNote && b.number == 64)
+            found.push_back ({ target, b });
+    return found;
+}
+
+std::vector<std::pair<juce::String, MidiBinding>> MainComponent::pedalControlsFor (int i) const
+{
+    // The controller its pedal comes from; empty when it could be any.
+    const auto& inst = liveSet.instruments[(size_t) i];
+    const auto device = inst.pedalFrom == 2 ? inst.pedalSource : inst.pedalFrom == 0 ? inst.midiSource : juce::String();
+    auto found = pedalControls();
+    found.erase (std::remove_if (found.begin(), found.end(), [&device] (const auto& f)
+    {
+        return device.isNotEmpty() && f.second.device.isNotEmpty()
+            && ! device.removeCharacters (" ").containsIgnoreCase (f.second.device.removeCharacters (" "));
+    }), found.end());
+    return found;
+}
+
+void MainComponent::updateLearnedPedals()
+{
+    std::vector<MidiBinding> bindings;
+    juce::String key;
+    for (const auto& [target, b] : pedalControls())
+    {
+        bindings.push_back (b);
+        key << b.device << "|" << b.channel << ";";
+    }
+    InstrumentChannel::setLearnedPedals (bindings);
+
+    // A pedal just given to a control (or given back) may be down: let it up, so nothing hangs.
+    if (std::exchange (learnedPedalsKey, key) != key)
+        for (auto& e : instrumentEngines)
+            if (e != nullptr && e->pedalHeld())
+                e->pedalUp();
+}
+
+juce::String MainComponent::describeTarget (const juce::String& t) const
+{
+    static const std::map<juce::String, juce::String> names {
+        { "stopAll", "Stop all" }, { "tap", "Tap tempo" }, { "click", "the click" }, { "rec", "REC" },
+        { "freeze", "Freeze" }, { "mute", "Mute" }, { "stage", "Stage view" }, { "sync", "Sync loops" },
+        { "recSet", "Record the set" }, { "dub", "Overdub" }, { "undo", "Undo" }, { "scene.next", "Next scene" },
+        { "scene.prev", "Previous scene" }, { "bpm", "Tempo" }, { "fader.master", "the master fader" },
+        { "perf.filter", "the Perform filter" }, { "perf.wash", "Wash" }, { "perf.duckDepth", "Duck depth" } };
+    if (const auto it = names.find (t); it != names.end())
+        return it->second;
+
+    const int n = t.getTrailingIntValue();
+    if (t.startsWith ("perf.repeat."))  return "Beat repeat";
+    if (t.startsWith ("instMute.") || t.startsWith ("instSolo.") || t.startsWith ("instFader."))
+    {
+        const auto what = t.startsWith ("instMute.") ? " mute" : t.startsWith ("instSolo.") ? " solo" : " fader";
+        return (juce::isPositiveAndBelow (n, (int) liveSet.instruments.size()) ? instrumentName (n) : juce::String ("an instrument")) + what;
+    }
+    if (t.startsWith ("inputMute."))  return "Input " + juce::String (n + 1) + " mute";
+    if (t.startsWith ("inputFader.")) return "Input " + juce::String (n + 1) + " fader";
+    if (t.startsWith ("arm."))        return "Input " + juce::String (n + 1) + " arm";
+
+    const auto uid = t.fromFirstOccurrenceOf (".", false, false).upToLastOccurrenceOf (".", false, false);
+    const auto control = t.fromLastOccurrenceOf (".", false, false);
+    if (t.startsWith ("ch."))
+        for (const auto& r : liveSet.rows)
+            for (const auto& s : r.slots)
+                if (s.uid == uid)
+                    return (s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension())
+                         + (control == "play" ? "" : control == "xf" ? " crossfade" : control == "dub" ? " overdub" : " volume");
+    if (t.startsWith ("grp."))
+        for (const auto& r : liveSet.rows)
+            if (r.uid == uid)
+                return r.name + " " + control;
+    if (t.startsWith ("live."))
+        for (const auto& g : liveSet.liveGroups)
+            if (g.uid == uid)
+                return g.name + " " + control;
+    if (t.startsWith ("scene."))
+        for (const auto& s : liveSet.scenes)
+            if ("scene." + s.uid == t)
+                return "scene " + s.name;
+    return t;
 }
 
 void MainComponent::syncLoops (bool restart)

@@ -547,6 +547,10 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         e->setAttribute ("padScale", inst.padScale);
         e->setAttribute ("padOctave", inst.padOctave);
         e->setAttribute ("keyboardsInKey", inst.keyboardsInKey);
+        e->setAttribute ("sustain", inst.sustain);
+        e->setAttribute ("pedalFrom", inst.pedalFrom);
+        e->setAttribute ("pedalSource", inst.pedalSource);
+        e->setAttribute ("pedalSourceId", inst.pedalSourceId);
         e->setAttribute ("state", inst.state);
         if (auto plugin = juce::parseXML (inst.pluginXml))
             e->addChildElement (plugin.release());
@@ -806,6 +810,10 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         inst.padScale = e->getIntAttribute ("padScale", 0);
         inst.padOctave = juce::jlimit (0, 7, e->getIntAttribute ("padOctave", 3));
         inst.keyboardsInKey = e->getBoolAttribute ("keyboardsInKey");
+        inst.sustain = e->getBoolAttribute ("sustain", true);
+        inst.pedalFrom = juce::jlimit (0, 2, e->getIntAttribute ("pedalFrom", 0));
+        inst.pedalSource = e->getStringAttribute ("pedalSource");
+        inst.pedalSourceId = e->getStringAttribute ("pedalSourceId");
         inst.state = e->getStringAttribute ("state");
         if (auto* plugin = e->getChildByName ("PLUGIN"))
             inst.pluginXml = plugin->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());

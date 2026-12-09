@@ -149,6 +149,9 @@ struct LiveSet
         bool anyKey = true;            // the Fire's pads play every note (chromatic); false: padRoot/padScale
         int padRoot = 9, padScale = 0, padOctave = 3;
         bool keyboardsInKey = false;   // keyboards' notes move to the nearest note in the key
+        bool sustain = true;           // the sustain pedal holds its notes
+        int pedalFrom = 0;             // where its pedal is: 0 its own keyboard, 1 any controller, 2 the device below
+        juce::String pedalSource, pedalSourceId;   // that device (its name when last seen, and its USB path)
         juce::String group;            // the uid of the live group it sits in
         int order = 0;                 // its place in the group, like an input's
 
