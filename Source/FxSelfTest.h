@@ -3988,22 +3988,61 @@ namespace FxSelfTest
             const auto fxImage = panel.createComponentSnapshot (panel.getLocalBounds());
 
             juce::AudioDeviceManager devices;
-            SettingsPanel look (devices, 1, 1.0f, true, false, true), layout (devices, 2, 1.0f, false, true, false);
+            SettingsPanel look (devices, SettingsPanel::lookTab, 1.0f, true, false, true), layout (devices, SettingsPanel::layoutTab, 1.0f, false, true, false);
             const auto lookImage = look.createComponentSnapshot (look.getLocalBounds());
             const auto layoutImage = layout.createComponentSnapshot (layout.getLocalBounds());
 
-            juce::Image sheet (juce::Image::ARGB, fxImage.getWidth() + 560 + 30, juce::jmax (fxImage.getHeight(), 2 * 460 + 10) + 20, true);
+            juce::Image sheet (juce::Image::ARGB, fxImage.getWidth() + look.getWidth() + 30, juce::jmax (fxImage.getHeight(), 2 * look.getHeight() + 10) + 20, true);
             {
                 juce::Graphics g (sheet);
                 g.fillAll (juce::Colours::black);
                 g.drawImageAt (fxImage, 10, 10);
                 g.drawImageAt (lookImage, fxImage.getWidth() + 20, 10);
-                g.drawImageAt (layoutImage, fxImage.getWidth() + 20, 480);
+                g.drawImageAt (layoutImage, fxImage.getWidth() + 20, look.getHeight() + 20);
             }
             const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-panels.png");
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "FX panel and Settings drawn to " + file.getFullPathName());
+        }
+
+        // Settings > MIDI and Plug-ins, with a few rows, drawn for checking.
+        {
+            juce::AudioDeviceManager devices;
+            SettingsPanel midiPanel (devices, SettingsPanel::midiTab, 1.0f, true, false, false),
+                          pluginPanel (devices, SettingsPanel::pluginsTab, 1.0f, true, false, false);
+            midiPanel.midi.getDevices = [] { return juce::StringArray { "MIDI Mix  -  MIDI Mix: faders, mutes and REC ARM; 3 learned controls",
+                                                                        "MPK mini 3  -  plays Flume Pad" }; };
+            midiPanel.midi.getRows = []
+            {
+                return std::vector<SettingsPanel::ListPage::Row> { { "Input 1 arm", "Note 3 on MIDI Mix", "this computer", "a" },
+                                                                    { "Drums: Duck", "Note 40 on MIDI Mix", "this set", "b" } };
+            };
+            midiPanel.midi.onRowButton = [] (const juce::String&) {};
+            midiPanel.midi.refresh();
+            pluginPanel.plugins.getRows = []
+            {
+                return std::vector<SettingsPanel::ListPage::Row> { { "Vital", "Vital Audio", "Instrument  VST3", "v" },
+                                                                    { "Graillon 3", "Auburn Sounds", "Effect  VST3", "g" },
+                                                                    { "ValhallaSupermassive", "Valhalla DSP", "Effect  VST3", "s" } };
+            };
+            pluginPanel.plugins.getProblems = [] { return juce::StringArray { "Not loaded, because Airloom closed while loading them: Flaky Synth" }; };
+            pluginPanel.plugins.refresh();
+            const auto midiImage = midiPanel.createComponentSnapshot (midiPanel.getLocalBounds());
+            const auto pluginImage = pluginPanel.createComponentSnapshot (pluginPanel.getLocalBounds());
+            juce::Image sheet (juce::Image::ARGB, midiImage.getWidth() * 2 + 30, midiImage.getHeight() + 20, true);
+            {
+                juce::Graphics g (sheet);
+                g.fillAll (juce::Colours::black);
+                g.drawImageAt (midiImage, 10, 10);
+                g.drawImageAt (pluginImage, midiImage.getWidth() + 20, 10);
+            }
+            const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-settings-pages.png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out)
+                       && pluginPanel.plugins.summary.getText() == "1 instrument, 2 effects" && pluginPanel.plugins.retryButton.isVisible(),
+                   "Settings > MIDI and Plug-ins drawn to " + file.getFullPathName());
         }
 
         report.add ({});

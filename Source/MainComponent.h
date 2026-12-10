@@ -404,6 +404,8 @@ private:
     void openEditor (int index);
     void closeEditor (int index);
     void showPluginScanner();
+    void retryCrashedPlugins();
+    juce::StringArray midiDeviceLines() const;
     void applyInstrument (int index);
     void captureInstrumentStates();
     void updateFireLights (bool allOff = false);

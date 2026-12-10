@@ -585,8 +585,16 @@ saved automatically, so the app reopens exactly where you left off.
   that opens its options - the same menu as right-clicking its name. **F1** (or the **?** button at the
   top right > Manual) opens this manual inside Airloom; **?** > Welcome screen shows the first-run welcome again.
 - **Settings** (the header button, or **Ctrl ,**) has these tabs: **Audio** (the interface, buffer
-  size, inputs), **Look** (theme, zoom, and "Show up in screen capture" for OBS Window Capture) and **Layout** (rearranging groups to fit the window, folding the LIVE dock
-  and the samples list). The window remembers its size, place and whether it was maximised.
+  size, inputs), **MIDI**, **Plug-ins**, **Look** (theme, zoom, and "Show up in screen capture" for OBS Window Capture),
+  **Layout** (rearranging groups to fit the window, folding the LIVE dock and the samples list), **Cue**, **Sync** and
+  **Updates**. The window remembers its size, place and whether it was maximised.
+  - **MIDI** lists each connected controller and what it does in Airloom (the Fire's pads, the MIDI Mix's faders, which
+    instrument a keyboard plays, how many controls are learned on it), and every learned control: what it moves, which
+    knob or button, and whether it travels with the set or stays on this computer. **Forget** removes one. To learn a new
+    one, right-click the fader, button or knob > *Learn MIDI control*.
+  - **Plug-ins** lists the VST3 instruments and effects Airloom has found, with **Scan for plug-ins...** and **Free
+    instruments...**. If a plug-in is being skipped - Airloom closed while loading it, or it failed when scanning -
+    it's named at the bottom, with **Try them again**.
 - **Shortcuts:** Ctrl S save (Ctrl Shift S save as a new folder), Ctrl O open, Ctrl N new set, Ctrl Z / Ctrl Y undo and
   redo, Ctrl + / Ctrl - / Ctrl 0 zoom, Ctrl , settings, F1 the manual, F11 stage view, Esc stop all (or cancel MIDI learn).
 - **Set > Rename set...** renames the set's file (its folder stays as it is); **Set > Open recent** lists the last 8.

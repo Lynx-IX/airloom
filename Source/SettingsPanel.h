@@ -4,11 +4,15 @@
 #include "LiveSet.h"
 #include "Theme.h"
 
-// The Settings window: Audio (the device), Look (theme, zoom), Layout (how the page behaves),
+// The Settings window: Audio (the device), MIDI (controllers and learned controls), Plug-ins (what's
+// found, scanning, ones being skipped), Look (theme, zoom), Layout (how the page behaves), Cue,
 // Sync (MIDI clock to and from other apps and gear), Updates (whether to check for a newer Airloom).
 class SettingsPanel : public juce::Component
 {
 public:
+    enum Tab { audioTab, midiTab, pluginsTab, lookTab, layoutTab, cueTab, syncTab, updatesTab };
+    static constexpr int panelWidth = 760, panelHeight = 580;
+
     std::function<void (int)> onTheme;
     std::function<void (float)> onZoom;
     std::function<void (bool)> onRearrange, onDockFolded, onSamplesFolded;
@@ -23,6 +27,8 @@ public:
         tabs.setIndent (0);
 
         tabs.addTab ("Audio", Theme::panel, new AudioPage (devices), true);
+        tabs.addTab ("MIDI", Theme::panel, &midi, false);
+        tabs.addTab ("Plug-ins", Theme::panel, &plugins, false);
 
         auto* look = new juce::Component();
         look->addAndMakeVisible (themeLabel);
@@ -72,8 +78,8 @@ public:
         tabs.addTab ("Sync", Theme::panel, &sync, false);
         tabs.addTab ("Updates", Theme::panel, &updates, false);
 
-        tabs.setCurrentTabIndex (juce::jlimit (0, 5, tab), false);
-        setSize (560, 560);
+        tabs.setCurrentTabIndex (juce::jlimit (0, (int) updatesTab, tab), false);
+        setSize (panelWidth, panelHeight);
     }
 
     void paint (juce::Graphics& g) override   { g.fillAll (Theme::panel); }
@@ -103,6 +109,251 @@ public:
             layout.removeFromTop (8);
         }
     }
+
+    // A list in a page: rows of text, and a button drawn at the right end of each row.
+    struct ListPage : public juce::Component, public juce::ListBoxModel, private juce::Timer
+    {
+        struct Row
+        {
+            juce::String main, second, tag, key;   // key: what the row's button acts on
+        };
+
+        ListPage()
+        {
+            addAndMakeVisible (list);
+            list.setModel (this);
+            list.setRowHeight (30);
+            list.setColour (juce::ListBox::backgroundColourId, Theme::background);
+            list.setColour (juce::ListBox::outlineColourId, Theme::panelEdge);
+            list.setOutlineThickness (1);
+            startTimer (1000);   // devices come and go, assignments get learned, scans finish
+        }
+
+        std::function<std::vector<Row>()> getRows;
+        std::function<void (const juce::String& key)> onRowButton;
+        juce::String rowButtonText;   // empty: no button on the rows
+        juce::String emptyText;
+
+        void refresh()
+        {
+            auto now = getRows ? getRows() : std::vector<Row> {};
+            juce::String sig;
+            for (const auto& r : now)
+                sig << r.main << '|' << r.second << '|' << r.tag << '\n';
+            if (sig != signature || ! built)
+            {
+                built = true;
+                signature = sig;
+                rows = std::move (now);
+                list.updateContent();
+                list.repaint();
+                repaint();
+            }
+            refreshed();   // the text around the list, which can change on its own
+        }
+
+        int getNumRows() override   { return (int) rows.size(); }
+
+        juce::Rectangle<int> buttonArea (int width, int height) const
+        {
+            return rowButtonText.isEmpty() ? juce::Rectangle<int>()
+                                           : juce::Rectangle<int> (width - 78, 4, 70, height - 8);
+        }
+
+        void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool) override
+        {
+            if (! juce::isPositiveAndBelow (row, (int) rows.size()))
+                return;
+            const auto& r = rows[(size_t) row];
+            if (row % 2 == 1)
+                g.fillAll (Theme::panel.withAlpha (0.35f));
+            auto area = juce::Rectangle<int> (0, 0, width, height).reduced (10, 0);
+            if (auto b = buttonArea (width, height); ! b.isEmpty())
+            {
+                area.setRight (b.getX() - 8);
+                g.setColour (Theme::raised);
+                g.fillRoundedRectangle (b.toFloat(), 4.0f);
+                g.setColour (Theme::text);
+                g.setFont (juce::FontOptions (12.5f));
+                g.drawText (rowButtonText, b, juce::Justification::centred);
+            }
+            const int third = area.getWidth() / 3;
+            g.setColour (Theme::text);
+            g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+            g.drawText (r.main, area.removeFromLeft (third + third / 2).withTrimmedRight (8), juce::Justification::centredLeft, true);
+            g.setColour (Theme::textDim);
+            g.setFont (juce::FontOptions (13.0f));
+            g.drawText (r.tag, area.removeFromRight (juce::jmin (110, area.getWidth() / 3)), juce::Justification::centredRight, true);
+            g.drawText (r.second, area.withTrimmedRight (8), juce::Justification::centredLeft, true);
+        }
+
+        void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+        {
+            if (! juce::isPositiveAndBelow (row, (int) rows.size()) || ! onRowButton)
+                return;
+            if (buttonArea (list.getVisibleRowWidth(), list.getRowHeight()).contains (e.getPosition()))
+            {
+                const auto key = rows[(size_t) row].key;
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<ListPage> (this), key]
+                {
+                    if (safe != nullptr && safe->onRowButton)
+                    {
+                        safe->onRowButton (key);
+                        safe->refresh();
+                    }
+                });
+            }
+        }
+
+        void paintOverChildren (juce::Graphics& g) override
+        {
+            if (rows.empty() && emptyText.isNotEmpty())
+            {
+                g.setColour (Theme::textDim);
+                g.setFont (juce::FontOptions (13.5f));
+                g.drawFittedText (emptyText, list.getBounds().reduced (16), juce::Justification::centred, 3);
+            }
+        }
+
+    protected:
+        virtual void refreshed() {}
+        juce::ListBox list;
+        std::vector<Row> rows;
+
+    private:
+        void timerCallback() override
+        {
+            if (isShowing())
+                refresh();
+        }
+        juce::String signature;
+        bool built = false;
+    };
+
+    // MIDI: what each connected controller does, and every control learned (with a way to forget one).
+    struct MidiPage : public ListPage
+    {
+        MidiPage()
+        {
+            for (auto* c : std::initializer_list<juce::Component*> { &devicesTitle, &devices, &learnedTitle, &hint })
+                addAndMakeVisible (c);
+            devicesTitle.setText ("Controllers", juce::dontSendNotification);
+            learnedTitle.setText ("Learned controls", juce::dontSendNotification);
+            for (auto* l : { &devicesTitle, &learnedTitle })
+                l->setFont (juce::FontOptions (15.0f, juce::Font::bold));
+            devices.setColour (juce::Label::textColourId, Theme::text);
+            devices.setFont (juce::FontOptions (13.5f));
+            devices.setJustificationType (juce::Justification::topLeft);
+            hint.setText ("To give anything a MIDI control: right-click its fader, button or knob > Learn MIDI control, then move "
+                          "the control. Ones marked \"this set\" travel with the set; the rest stay on this computer.",
+                          juce::dontSendNotification);
+            hint.setColour (juce::Label::textColourId, Theme::textDim);
+            hint.setFont (juce::FontOptions (13.0f));
+            hint.setJustificationType (juce::Justification::topLeft);
+            rowButtonText = "Forget";
+            emptyText = "Nothing learned yet.";
+        }
+
+        std::function<juce::StringArray()> getDevices;
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (28, 20);
+            devicesTitle.setBounds (r.removeFromTop (24));
+            devices.setBounds (r.removeFromTop (juce::jlimit (22, 120, deviceLines * 17 + 6)));
+            r.removeFromTop (12);
+            auto titleRow = r.removeFromTop (24);
+            learnedTitle.setBounds (titleRow);
+            hint.setBounds (r.removeFromBottom (40));
+            r.removeFromBottom (6);
+            list.setBounds (r);
+        }
+
+        juce::Label devicesTitle, devices, learnedTitle, hint;
+
+    private:
+        void refreshed() override
+        {
+            learnedTitle.setText ("Learned controls (" + juce::String ((int) rows.size()) + ")", juce::dontSendNotification);
+            const auto lines = getDevices ? getDevices() : juce::StringArray();
+            devices.setText (lines.isEmpty() ? juce::String ("No MIDI controllers connected.") : lines.joinIntoString ("\n"),
+                             juce::dontSendNotification);
+            if (std::exchange (deviceLines, juce::jmax (1, lines.size())) != deviceLines)
+                resized();
+        }
+        int deviceLines = 1;
+    };
+    MidiPage midi;
+
+    // Plug-ins: the VST3s found, scanning for more, and any being skipped because they crashed.
+    struct PluginsPage : public ListPage
+    {
+        PluginsPage()
+        {
+            for (auto* c : std::initializer_list<juce::Component*> { &summary, &scanButton, &freeButton, &problems, &retryButton })
+                addAndMakeVisible (c);
+            summary.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+            scanButton.setButtonText ("Scan for plug-ins...");
+            freeButton.setButtonText ("Free instruments...");
+            retryButton.setButtonText ("Try them again");
+            for (auto* b : { &scanButton, &freeButton, &retryButton })
+                b->setWantsKeyboardFocus (false);
+            scanButton.onClick = [this] { if (onScan) onScan(); };
+            freeButton.onClick = [this] { if (onFreeInstruments) onFreeInstruments(); };
+            retryButton.onClick = [this] { if (onRetry) onRetry(); refresh(); };
+            problems.setColour (juce::Label::textColourId, Theme::warn);
+            problems.setFont (juce::FontOptions (13.0f));
+            problems.setJustificationType (juce::Justification::topLeft);
+            emptyText = "No plug-ins found yet. Scan for plug-ins finds the VST3 instruments and effects on this computer.";
+        }
+
+        std::function<void()> onScan, onFreeInstruments, onRetry;
+        std::function<juce::StringArray()> getProblems;   // plug-ins being skipped, and why
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (28, 20);
+            auto top = r.removeFromTop (30);
+            freeButton.setBounds (top.removeFromRight (150));
+            top.removeFromRight (8);
+            scanButton.setBounds (top.removeFromRight (160));
+            summary.setBounds (top);
+            r.removeFromTop (12);
+            if (problemLines > 0)
+            {
+                auto bottom = r.removeFromBottom (juce::jmax (32, problemLines * 18 + 6));
+                retryButton.setBounds (bottom.removeFromRight (130).withHeight (28));
+                bottom.removeFromRight (10);
+                problems.setBounds (bottom);
+                r.removeFromBottom (8);
+            }
+            problems.setVisible (problemLines > 0);
+            retryButton.setVisible (problemLines > 0);
+            list.setBounds (r);
+        }
+
+        juce::Label summary, problems;
+        juce::TextButton scanButton, freeButton, retryButton;
+
+    private:
+        void refreshed() override
+        {
+            int instruments = 0;
+            for (const auto& r : rows)
+                instruments += r.tag.startsWith ("Instrument") ? 1 : 0;
+            summary.setText (rows.empty() ? juce::String ("No plug-ins yet")
+                                          : juce::String (instruments) + (instruments == 1 ? " instrument, " : " instruments, ")
+                                                + juce::String ((int) rows.size() - instruments)
+                                                + ((int) rows.size() - instruments == 1 ? " effect" : " effects"),
+                             juce::dontSendNotification);
+            const auto lines = getProblems ? getProblems() : juce::StringArray();
+            problems.setText (lines.joinIntoString ("\n"), juce::dontSendNotification);
+            if (std::exchange (problemLines, lines.size()) != problemLines)
+                resized();
+        }
+        int problemLines = 0;
+    };
+    PluginsPage plugins;
 
     // The cue output: headphones on outputs 3-4 - a click, previews, and some of the main mix.
     struct CuePage : public juce::Component

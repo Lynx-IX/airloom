@@ -804,6 +804,72 @@ void MainComponent::showSettings (int tab)
             setClockIn (juce::isPositiveAndBelow (d, ins.size()) ? ins[d].identifier : juce::String());
         };
     }
+    {
+        // MIDI: what each controller does here, and every learned control.
+        auto& midi = panel->midi;
+        midi.getDevices = [this] { return midiDeviceLines(); };
+        midi.getRows = [this]
+        {
+            std::vector<SettingsPanel::ListPage::Row> rows;
+            for (const auto& t : midiMap.getTargets())
+                if (const auto b = midiMap.get (t); b.isValid())
+                {
+                    auto what = describeTarget (t);
+                    if (what.isEmpty())
+                        what = t;
+                    rows.push_back ({ what.substring (0, 1).toUpperCase() + what.substring (1), b.describe(),
+                                      MidiMap::isSetTarget (t) ? "this set" : "this computer", t });
+                }
+            std::stable_sort (rows.begin(), rows.end(), [] (const auto& a, const auto& b) { return a.main.compareNatural (b.main) < 0; });
+            return rows;
+        };
+        midi.onRowButton = [this] (const juce::String& target)
+        {
+            midiMap.clear (target);
+            saveMidiMap();
+            updateMidiLeds();
+            infoMessage = "Forgot the MIDI control for " + describeTarget (target);
+            repaint();
+        };
+        midi.refresh();
+    }
+    {
+        // Plug-ins: the ones found, scanning, and any being skipped.
+        auto& page = panel->plugins;
+        page.getRows = [this]
+        {
+            std::vector<SettingsPanel::ListPage::Row> rows;
+            for (const auto& t : knownPlugins.getTypes())
+                rows.push_back ({ t.name, t.manufacturerName, (t.isInstrument ? "Instrument" : "Effect") + juce::String ("  ") + t.pluginFormatName,
+                                  t.createIdentifierString() });
+            std::stable_sort (rows.begin(), rows.end(), [] (const auto& a, const auto& b)
+            {
+                const bool ai = a.tag.startsWith ("Instrument"), bi = b.tag.startsWith ("Instrument");
+                return ai != bi ? ai : a.main.compareNatural (b.main) < 0;
+            });
+            return rows;
+        };
+        page.getProblems = [this]
+        {
+            juce::StringArray lines;
+            if (const auto crashed = PluginGuard::crashedNames(); ! crashed.isEmpty())
+                lines.add ("Not loaded, because Airloom closed while loading them: " + crashed.joinIntoString (", "));
+            juce::StringArray skipped;
+            for (const auto& f : knownPlugins.getBlacklistedFiles())
+                skipped.add (juce::File::createFileWithoutCheckingPath (f).getFileNameWithoutExtension());
+            if (! skipped.isEmpty())
+                lines.add ("Skipped when scanning, because they failed or crashed: " + skipped.joinIntoString (", "));
+            return lines;
+        };
+        page.onScan = [this] { showPluginScanner(); };
+        page.onFreeInstruments = [this] { showFreeInstruments (false); };
+        page.onRetry = [this]
+        {
+            knownPlugins.clearBlacklistedFiles();
+            retryCrashedPlugins();
+        };
+        page.refresh();
+    }
     panel->updates.checkToggle.setToggleState (settings.getUserSettings()->getBoolValue ("checkUpdates", true), juce::dontSendNotification);
     panel->updates.checkToggle.onClick = [this, panel]
     {
@@ -1402,15 +1468,7 @@ void MainComponent::showSetMenu()
         if (r == 11) liveSet.getFolder().getChildFile ("Backups").revealToUser();
         if (r == 18) findMissingSamples();
         if (r == 19) cleanUpRecordings();
-        if (r == 20)
-        {
-            PluginGuard::forgetCrashes();
-            auto retries = std::exchange (skippedLoads, {});
-            for (auto& retry : retries)
-                retry();
-            infoMessage = retries.empty() ? juce::String ("They'll load the next time a set uses them")
-                                          : "Loading " + juce::String ((int) retries.size()) + (retries.size() == 1 ? " plug-in" : " plug-ins") + " again";
-        }
+        if (r == 20) retryCrashedPlugins();
         if (r >= 400 && r < 400 + recentSets().size()) openSetFile (juce::File (recentSets()[r - 400]));
         if (r == 3) saveSet (false);
         if (r == 4) saveSet (true);
@@ -6215,6 +6273,54 @@ void MainComponent::showFreeInstruments (bool installAll)
     panel->refresh();
     if (installAll)
         panel->installAll();
+}
+
+// Plug-ins skipped because Airloom closed while loading them: load them again (the ones this set uses, now).
+void MainComponent::retryCrashedPlugins()
+{
+    PluginGuard::forgetCrashes();
+    auto retries = std::exchange (skippedLoads, {});
+    for (auto& retry : retries)
+        retry();
+    infoMessage = retries.empty() ? juce::String ("Plug-ins will be tried again: scan, or they load the next time a set uses them")
+                                  : "Loading " + juce::String ((int) retries.size()) + (retries.size() == 1 ? " plug-in" : " plug-ins") + " again";
+}
+
+// For Settings > MIDI: each connected controller and what it does in Airloom.
+juce::StringArray MainComponent::midiDeviceLines() const
+{
+    juce::StringArray lines;
+    const auto targets = midiMap.getTargets();
+    for (const auto& d : juce::MidiInput::getAvailableDevices())
+    {
+        juce::StringArray does;
+        const auto squashed = d.name.removeCharacters (" ");
+        if (d.name.containsIgnoreCase (MidiMap::fireName))
+            does.add ("Akai Fire: pads, NOTE / DRUM / PERFORM pages");
+        else if (squashed.containsIgnoreCase (juce::String (MidiMap::midiMixName).removeCharacters (" ")))
+            does.add ("MIDI Mix: faders, mutes and REC ARM");
+        juce::StringArray plays;
+        for (int i = 0; i < (int) liveSet.instruments.size(); ++i)
+        {
+            const auto& inst = liveSet.instruments[(size_t) i];
+            if (inst.midiSourceId == d.identifier || (inst.midiSourceId.isEmpty() && inst.midiSource == d.name))
+                plays.add (instrumentName (i));
+        }
+        if (! plays.isEmpty())
+            does.add ("plays " + plays.joinIntoString (", "));
+        int learned = 0;
+        for (const auto& t : targets)
+            if (const auto b = midiMap.get (t); b.isValid() && b.device.isNotEmpty()
+                                                 && squashed.containsIgnoreCase (b.device.removeCharacters (" ")))
+                ++learned;
+        if (learned > 0)
+            does.add (juce::String (learned) + (learned == 1 ? " learned control" : " learned controls"));
+        if (d.identifier == const_cast<juce::ApplicationProperties&> (settings).getUserSettings()->getValue ("clockIn"))
+            does.add ("Airloom follows its MIDI clock");
+        lines.add (d.name + (does.isEmpty() ? juce::String ("  -  plays any instrument set to All keyboards")
+                                            : "  -  " + does.joinIntoString ("; ")));
+    }
+    return lines;
 }
 
 void MainComponent::showPluginScanner()
