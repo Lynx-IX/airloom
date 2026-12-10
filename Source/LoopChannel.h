@@ -3,6 +3,7 @@
 #include "Effects.h"
 #include "LoopPlayer.h"
 #include "PluginInsert.h"
+#include "Perform.h"
 
 // The audio for one row. Every channel in the row that's sounding gets its own
 // voice with its own volume; loops repeat, one-shots stop by themselves.
@@ -26,7 +27,36 @@ public:
 
     void setGain (float linearGain)   { targetGain = linearGain; }
     void setMuted (bool shouldMute)   { muted = shouldMute; }
-    void setDucked (bool d)           { ducked = d; }   // dips on every beat (Perform > Duck)
+    // How the row ducks (Perform::duckOff, duckBeat or a Sidechain slot) and how far.
+    void setDuck (int mode, float depth)   { duckMode = mode; duckDepth = depth; }
+    // As a duck source: the Sidechain slot the row writes to (-1: it isn't one).
+    void setSidechain (int slot)            { sidechain = slot; }
+    // The row, or a channel in it, is a duck source (they're processed first, so others hear them on time).
+    bool isSidechainSource() const;
+    // The row's own beat repeat, filter and wash (PERFORM on this group), made when first needed.
+    void setPerform (int repeat, float filter, float wash);
+
+    // A channel's Perform: its own beat repeat, filter and wash, its ducking, and being a duck
+    // source. Any of these gives the channel an effects slot of its own, as its effects do.
+    struct Extras
+    {
+        bool perform = false;
+        int repeat = -1;
+        float filter = 0.0f, wash = 0.0f;
+        int duck = Perform::duckOff;
+        float duckDepth = 0.5f;
+        int sidechain = -1;
+        bool needsSlot() const   { return perform || duck != Perform::duckOff || sidechain >= 0; }
+        bool operator== (const Extras& o) const
+        {
+            return perform == o.perform && repeat == o.repeat && filter == o.filter && wash == o.wash
+                && duck == o.duck && duckDepth == o.duckDepth && sidechain == o.sidechain;
+        }
+    };
+    // Returns false if every per-channel effects slot in the row is taken.
+    bool setOwnerExtras (int owner, const Extras& extras);
+    // Every channel's at once (those left out have none). Returns the channels that found no slot.
+    std::vector<int> setAllExtras (const std::map<int, Extras>& all);
 
     // Fades a loop in, phase-locked to 'anchor' on LoopPlayer::blockClock, from that
     // clock time 'startAt' (or straight away). Returns false if every voice is busy.
@@ -73,6 +103,18 @@ public:
 
 private:
     int fxSlotFor (int owner) const;
+    bool updateOwnerSlot (int owner);
+    void applySlotExtras (int k, const Extras& extras, bool fresh);
+    std::map<int, FxSettings> ownerFxSettings;   // message thread only
+    std::map<int, Extras> ownerExtras;           // message thread only
+    std::array<std::unique_ptr<Perform::MasterFx>, numChannelFx> slotPerformOwned;   // message thread
+    std::array<std::atomic<Perform::MasterFx*>, numChannelFx> slotPerform {};
+    std::array<std::atomic<int>, numChannelFx> slotDuck, slotSidechain;
+    std::array<std::atomic<float>, numChannelFx> slotDuckDepth {};
+    std::unique_ptr<Perform::MasterFx> performOwned;   // the row's (message thread)
+    std::atomic<Perform::MasterFx*> perform { nullptr };
+    double rate = 48000.0;
+    int blockSize = 512;
     float voiceGainFor (int owner) const;   // 1 for a channel with its own effects: its volume comes after them
     void refreshOwnerVoices (int owner);
 
@@ -98,7 +140,9 @@ private:
     juce::AudioBuffer<float> scratch, sendScratch;   // audio thread only
     juce::SmoothedValue<float> gain;
     std::atomic<float> targetGain { 1.0f };
-    std::atomic<bool> muted { false }, ducked { false };
+    std::atomic<bool> muted { false };
+    std::atomic<int> duckMode { Perform::duckOff }, sidechain { -1 };
+    std::atomic<float> duckDepth { 0.5f };
     std::atomic<float> peakL { 0.0f }, peakR { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LoopChannel)

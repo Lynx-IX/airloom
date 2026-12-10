@@ -7,6 +7,9 @@ LoopChannel::LoopChannel()
     for (auto& o : shotOwners) o = -1;
     for (auto& o : fxOwners)   o = -1;
     for (auto& v : channelFxVolume) v = 1.0f;
+    for (auto& d : slotDuck) d = Perform::duckOff;
+    for (auto& c : slotSidechain) c = -1;
+    for (auto& d : slotDuckDepth) d = 0.5f;
 }
 
 void LoopChannel::prepare (double sampleRate, int maxBlockSize)
@@ -30,6 +33,39 @@ void LoopChannel::prepare (double sampleRate, int maxBlockSize)
 
     gain.reset (sampleRate, 0.05);
     gain.setCurrentAndTargetValue (muted ? 0.0f : targetGain.load());
+
+    rate = sampleRate;
+    blockSize = size;
+    if (performOwned != nullptr)
+        performOwned->prepare (rate, blockSize);
+    for (auto& p : slotPerformOwned)
+        if (p != nullptr)
+            p->prepare (rate, blockSize);
+}
+
+bool LoopChannel::isSidechainSource() const
+{
+    if (sidechain.load() >= 0)
+        return true;
+    for (size_t k = 0; k < slotSidechain.size(); ++k)
+        if (slotSidechain[k].load() >= 0 && fxOwners[k].load() >= 0)
+            return true;
+    return false;
+}
+
+void LoopChannel::setPerform (int repeat, float filter, float wash)
+{
+    if (performOwned == nullptr)
+    {
+        if (repeat < 0 && filter == 0.0f && wash <= 0.0f)
+            return;
+        performOwned = std::make_unique<Perform::MasterFx>();
+        performOwned->prepare (rate, blockSize);
+        perform = performOwned.get();
+    }
+    performOwned->setRepeat (repeat);
+    performOwned->setFilter (filter);
+    performOwned->setWash (wash);
 }
 
 float LoopChannel::voiceGainFor (int owner) const
@@ -82,12 +118,32 @@ void LoopChannel::process (juce::AudioBuffer<float>& out, int startSample, int n
         for (size_t i = 0; i < loops.size(); ++i) route (loops[i], loopOwners[i]);
         for (size_t i = 0; i < shots.size(); ++i) route (shots[i], shotOwners[i]);
 
-        for (size_t k = 0; k < channelFx.size(); ++k)
-        {
-            if (fxOwners[k] < 0 || ! (fxSounding[k] || channelFx[k].needsTail()))
-                continue;
+        const auto clock = LoopPlayer::blockClock.load() + done;
 
-            channelFx[k].process (channelFxBuffers[k], 0, num);
+        // Channels that are duck sources go first, so channels ducking to them hear them on time.
+        std::array<int, numChannelFx> order {};
+        int placed = 0;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = 0; k < numChannelFx; ++k)
+                if ((slotSidechain[(size_t) k].load() >= 0) == (pass == 0))
+                    order[(size_t) placed++] = k;
+
+        for (const int slot : order)
+        {
+            const auto k = (size_t) slot;
+            auto* performFx = slotPerform[k].load();
+            const int source = slotSidechain[k].load();
+            if (fxOwners[k] < 0 || ! (fxSounding[k] || channelFx[k].needsTail() || (performFx != nullptr && performFx->isBusy())))
+            {
+                if (source >= 0)
+                    Perform::Sidechain::slot (source).write (nullptr, nullptr, num, clock, rate);
+                continue;
+            }
+
+            if (channelFx[k].isActive() || channelFx[k].needsTail())
+                channelFx[k].process (channelFxBuffers[k], 0, num);
+            if (performFx != nullptr)
+                performFx->process (channelFxBuffers[k], 0, num, clock);
 
             // The channel's volume, after its effects: a fader turns the tails down too.
             if (channelFxVolumeSnap[k].exchange (false))
@@ -95,6 +151,13 @@ void LoopChannel::process (juce::AudioBuffer<float>& out, int startSample, int n
             else
                 channelFxVolumeRamp[k].setTargetValue (channelFxVolume[k].load());
             channelFxVolumeRamp[k].applyGain (channelFxBuffers[k], num);
+
+            // As a duck source it's heard after its volume; then its own ducking.
+            float* bl = channelFxBuffers[k].getWritePointer (0);
+            float* br = channelFxBuffers[k].getWritePointer (1);
+            if (source >= 0)
+                Perform::Sidechain::slot (source).write (bl, br, num, clock, rate);
+            Perform::applyDuck (bl, br, nullptr, nullptr, num, clock, slotDuck[k].load(), slotDuckDepth[k].load());
 
             const float fxPeak = juce::jmax (channelFxBuffers[k].getMagnitude (0, 0, num), channelFxBuffers[k].getMagnitude (1, 0, num));
             channelFxPeaks[k] = juce::jmax (channelFxPeaks[k].load(), fxPeak);
@@ -108,9 +171,12 @@ void LoopChannel::process (juce::AudioBuffer<float>& out, int startSample, int n
 
         // With effects on, keep going through silence so reverb and delay tails ring out
         // (a plug-in may have a tail of its own).
-        if (! sounding && ! fx.needsTail() && ! insert.isLoaded())
+        auto* rowPerform = perform.load();
+        if (! sounding && ! fx.needsTail() && ! insert.isLoaded() && (rowPerform == nullptr || ! rowPerform->isBusy()))
         {
             gain.skip (num);
+            if (const int k = sidechain.load(); k >= 0)
+                Perform::Sidechain::slot (k).write (nullptr, nullptr, num, clock, rate);
             done += num;
             continue;
         }
@@ -118,24 +184,28 @@ void LoopChannel::process (juce::AudioBuffer<float>& out, int startSample, int n
         if (fx.isActive())
             fx.process (scratch, 0, num);
         insert.process (scratch, 0, num);
+        if (rowPerform != nullptr)
+            rowPerform->process (scratch, 0, num, clock);
 
         // The row's own send joins its channels'; the row fader and mute apply to both.
         for (int ch = 0; ch < 2; ++ch)
             sendScratch.addFrom (ch, 0, scratch, ch, 0, num, fx.getSpaceSend());
 
-        const bool duck = ducked.load();
-        float duckBlock[256];
         for (int i = 0; i < num; ++i)
         {
-            if (duck && i % 256 == 0)
-                Perform::duckGains (duckBlock, juce::jmin (256, num - i), LoopPlayer::blockClock.load() + done + i);
-            const float g = gain.getNextValue() * (duck ? duckBlock[i % 256] : 1.0f);
+            const float g = gain.getNextValue();
             for (int ch = 0; ch < scratch.getNumChannels(); ++ch)
             {
                 scratch.setSample (ch, i, scratch.getSample (ch, i) * g);
                 sendScratch.setSample (ch, i, sendScratch.getSample (ch, i) * g);
             }
         }
+
+        // As a duck source the row is heard after its fader; then its own ducking.
+        if (const int k = sidechain.load(); k >= 0)
+            Perform::Sidechain::slot (k).write (scratch.getReadPointer (0), scratch.getReadPointer (1), num, clock, rate);
+        Perform::applyDuck (scratch.getWritePointer (0), scratch.getWritePointer (1), sendScratch.getWritePointer (0),
+                            sendScratch.getWritePointer (1), num, clock, duckMode.load(), duckDepth.load());
 
         for (int ch = 0; ch < outChannels; ++ch)
             out.addFrom (ch, startSample + done, scratch, ch, 0, num);
@@ -276,13 +346,59 @@ void LoopChannel::refreshOwnerVoices (int owner)
 
 bool LoopChannel::setOwnerFx (int owner, const FxSettings& settings)
 {
+    ownerFxSettings[owner] = settings;
+    return updateOwnerSlot (owner);
+}
+
+bool LoopChannel::setOwnerExtras (int owner, const Extras& extras)
+{
+    ownerExtras[owner] = extras;
+    return updateOwnerSlot (owner);
+}
+
+std::vector<int> LoopChannel::setAllExtras (const std::map<int, Extras>& all)
+{
+    std::vector<int> failed;
+    for (auto it = ownerExtras.begin(); it != ownerExtras.end();)
+    {
+        if (all.count (it->first) == 0)
+        {
+            const int owner = it->first;
+            it = ownerExtras.erase (it);
+            updateOwnerSlot (owner);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    for (const auto& [owner, extras] : all)
+    {
+        const auto it = ownerExtras.find (owner);
+        if (it != ownerExtras.end() && it->second == extras && fxSlotFor (owner) >= 0)
+            continue;   // nothing new
+        ownerExtras[owner] = extras;
+        if (! updateOwnerSlot (owner))
+            failed.push_back (owner);
+    }
+    return failed;
+}
+
+// Gives the owner an effects slot while its effects or its Perform need one, and frees it after.
+bool LoopChannel::updateOwnerSlot (int owner)
+{
+    const auto fxIt = ownerFxSettings.find (owner);
+    const auto settings = fxIt != ownerFxSettings.end() ? fxIt->second : FxSettings();
+    const auto exIt = ownerExtras.find (owner);
+    const auto extras = exIt != ownerExtras.end() ? exIt->second : Extras();
     int slot = fxSlotFor (owner);
 
-    if (! settings.isActive())
+    if (! settings.isActive() && ! extras.needsSlot())
     {
         if (slot >= 0)
         {
             channelFx[(size_t) slot].setSettings (settings);
+            applySlotExtras (slot, extras, false);
             fxOwners[(size_t) slot] = -1;
             refreshOwnerVoices (owner);   // its volume goes back onto the voices
         }
@@ -305,14 +421,39 @@ bool LoopChannel::setOwnerFx (int owner, const FxSettings& settings)
         channelFxVolume[(size_t) slot] = it != ownerVolume.end() ? it->second : 1.0f;
         channelFxVolumeSnap[(size_t) slot] = true;
         channelFx[(size_t) slot].setSettings (settings);
+        applySlotExtras (slot, extras, true);
         fxOwners[(size_t) slot] = owner;
         refreshOwnerVoices (owner);
         return true;
     }
 
     channelFx[(size_t) slot].setSettings (settings);
+    applySlotExtras (slot, extras, false);
     fxOwners[(size_t) slot] = owner;
     return true;
+}
+
+void LoopChannel::applySlotExtras (int slot, const Extras& extras, bool fresh)
+{
+    const auto k = (size_t) slot;
+    slotDuck[k] = extras.duck;
+    slotDuckDepth[k] = extras.duckDepth;
+    slotSidechain[k] = extras.sidechain;
+
+    if (extras.perform && slotPerformOwned[k] == nullptr)
+    {
+        slotPerformOwned[k] = std::make_unique<Perform::MasterFx>();
+        slotPerformOwned[k]->prepare (rate, blockSize);
+        slotPerform[k] = slotPerformOwned[k].get();
+    }
+    if (auto& p = slotPerformOwned[k])
+    {
+        if (fresh)
+            p->requestClear();
+        p->setRepeat (extras.perform ? extras.repeat : -1);
+        p->setFilter (extras.perform ? extras.filter : 0.0f);
+        p->setWash (extras.perform ? extras.wash : 0.0f);
+    }
 }
 
 float LoopChannel::takeOwnerPeak (int owner)

@@ -44,6 +44,9 @@ struct LiveSet
         double volumeDb = 0.0;
         double smoothSeconds = 0.0;    // > 0: blend the end into the start so a non-loop repeats seamlessly
         bool reverse = false;          // play the sample backwards
+        bool duck = false;             // ducks (PERFORM): on every beat, or to a source
+        juce::String duckTo;           // what it ducks to: "" every beat, else a source ("grp.<uid>", "live.<uid>" or "ch.<uid>")
+        double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
         SampleShape shape;             // trim, fades and gain (Edit sample...)
         double beats = 0.0;            // > 0: it follows the tempo, lasting this many beats at any BPM
         int semitones = 0;             // transposed up or down, keeping its length
@@ -72,7 +75,10 @@ struct LiveSet
         int colour = 0;                // index into Theme::rowColours
         bool newSlotsOneShot = false;  // what channels added to this row default to
         bool choke = false;            // a one-shot cuts off the one before it (chops, like a drum machine)
-        bool duck = false;             // dips on every beat (Perform > Duck), like a sidechained kick
+        bool duck = false;             // dips on every beat (Perform > Duck), like a sidechained kick, or to a source
+        juce::String duckTo;           // what it ducks to: "" every beat, else a source ("grp.<uid>", "live.<uid>" or "ch.<uid>")
+        double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
+        bool switchLoops = false;      // Switch: one loop at a time, coming straight in on the beat or bar
         double faderDb = 0.0;
         bool muted = false;
         int columns = 0;               // grid width in channels; 0 = automatic (one line)
@@ -122,7 +128,9 @@ struct LiveSet
         FxSettings fx;
         int columns = 0;               // grid width in strips; 0 = automatic (one line)
         bool collapsed = false;        // shown as a short bar of strip tiles
-        bool duck = false;             // dips on every beat (Perform > Duck)
+        bool duck = false;             // dips on every beat (Perform > Duck), or to a source
+        juce::String duckTo;           // what it ducks to: "" every beat, else a source ("grp.<uid>", "live.<uid>" or "ch.<uid>")
+        double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
         juce::Point<int> position { -1, -1 };
         juce::String uid = newUid();
 

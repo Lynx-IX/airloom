@@ -16,17 +16,28 @@ public:
         juce::Colour colour;
         bool on = false;
     };
+    struct Target { juce::String id, name; };   // id: "" the master, "grp.<uid>", "live.<uid>" or "ch.<uid>"
+
     struct State
     {
-        float filter = 0.0f, wash = 0.0f, depth = 0.5f;
+        float filter = 0.0f, wash = 0.0f, depth = 0.5f;   // of what PERFORM is on
         int repeat = -1;
         std::vector<Group> groups;
+
+        std::vector<Target> targets;   // what PERFORM can act on, the master first
+        juce::String target, targetName;
+        // The picked group's or channel's ducking (not the master's).
+        bool ducks = false;
+        juce::String duckTo;           // "" every beat
+        std::vector<Target> sources;   // what it can duck to
     };
 
     std::function<void (int which, bool down)> onRepeat;
     std::function<void (float)> onFilter, onWash, onDepth;
     std::function<void (int group)> onToggleGroup;
     std::function<void (const juce::String& target, const juce::String& label)> onLearn;
+    std::function<void (const juce::String& id)> onTarget;          // PERFORM on something else
+    std::function<void (bool on, const juce::String& to)> onDuck;   // the picked one's ducking
     std::function<State()> getState;   // polled, so MIDI and the Fire show here too
 
     explicit PerformPanel (const State& initial)
@@ -72,6 +83,35 @@ public:
         });
         depthKnob.onValueChange = [this] { if (onDepth) onDepth ((float) depthKnob.getValue()); };
 
+        targetBox.setTooltip ("What the beat repeat, filter, wash and Duck knob act on: the whole mix, a group, or one channel");
+        targetBox.onChange = [this]
+        {
+            const int i = targetBox.getSelectedId() - 1;
+            if (! updating && juce::isPositiveAndBelow (i, (int) state.targets.size()) && onTarget)
+                onTarget (state.targets[(size_t) i].id);
+        };
+        addAndMakeVisible (targetBox);
+
+        duckButton.setClickingTogglesState (false);
+        duckButton.setColour (juce::TextButton::buttonColourId, Theme::raised);
+        duckButton.setColour (juce::TextButton::buttonOnColourId, Theme::accent);
+        duckButton.setColour (juce::TextButton::textColourOnId, Theme::background);
+        duckButton.onClick = [this] { if (onDuck) onDuck (! state.ducks, state.duckTo); };
+        duckButton.onRightClick = [this] { if (onLearn && state.target.isNotEmpty()) onLearn (state.target + ".duck", state.targetName + " duck"); };
+        addChildComponent (duckButton);
+        duckToBox.setTooltip ("Duck on every beat, or whenever another group or channel hits (it listens to the kick)");
+        duckToBox.onChange = [this]
+        {
+            const int i = duckToBox.getSelectedId() - 2;
+            if (! updating && onDuck)
+                onDuck (true, juce::isPositiveAndBelow (i, (int) state.sources.size()) ? state.sources[(size_t) i].id : juce::String());
+        };
+        addChildComponent (duckToBox);
+        duckToLabel.setText ("to", juce::dontSendNotification);
+        duckToLabel.setColour (juce::Label::textColourId, Theme::textDim);
+        duckToLabel.setJustificationType (juce::Justification::centred);
+        addChildComponent (duckToLabel);
+
         for (auto* l : { &filterLabel, &washLabel, &depthLabel })
         {
             l->setJustificationType (juce::Justification::centred);
@@ -94,6 +134,63 @@ public:
 
     void setState (const State& s)
     {
+        const juce::ScopedValueSetter<bool> quiet (updating, true);
+
+        // The PERFORM on list, rebuilt only when it changes (and never while it's open).
+        juce::String targetList;
+        for (auto& t : s.targets)
+            targetList << t.id << "|" << t.name << ";";
+        if (! targetBox.isPopupActive())
+        {
+            if (targetList != targetNames)
+            {
+                targetNames = targetList;
+                targetBox.clear (juce::dontSendNotification);
+                for (int i = 0; i < (int) s.targets.size(); ++i)
+                {
+                    if (i == 1)
+                        targetBox.addSeparator();
+                    targetBox.addItem (s.targets[(size_t) i].name, i + 1);
+                }
+            }
+            for (int i = 0; i < (int) s.targets.size(); ++i)
+                if (s.targets[(size_t) i].id == s.target)
+                    targetBox.setSelectedId (i + 1, juce::dontSendNotification);
+        }
+
+        // The picked group's or channel's own ducking.
+        const bool picked = s.target.isNotEmpty();
+        duckButton.setVisible (picked);
+        duckToLabel.setVisible (picked);
+        duckToBox.setVisible (picked);
+        duckButton.setButtonText (s.ducks ? "Ducks" : "Doesn't duck");
+        duckButton.setToggleState (s.ducks, juce::dontSendNotification);
+        if (! duckToBox.isPopupActive())
+        {
+            juce::String sources;
+            for (auto& t : s.sources)
+                sources << t.id << "|" << t.name << ";";
+            if (sources != sourceNames)
+            {
+                sourceNames = sources;
+                duckToBox.clear (juce::dontSendNotification);
+                duckToBox.addItem ("every beat", 1);
+                duckToBox.addSeparator();
+                for (int i = 0; i < (int) s.sources.size(); ++i)
+                    duckToBox.addItem (s.sources[(size_t) i].name, i + 2);
+            }
+            int selected = 1;
+            for (int i = 0; i < (int) s.sources.size(); ++i)
+                if (s.sources[(size_t) i].id == s.duckTo && s.duckTo.isNotEmpty())
+                    selected = i + 2;
+            duckToBox.setSelectedId (selected, juce::dontSendNotification);
+        }
+        depthLabel.setText (picked ? "how far it dips" : "how far groups dip", juce::dontSendNotification);
+        const bool targetChanged = s.target != state.target;
+        state = s;
+        if (targetChanged)
+            resized();
+
         filterKnob.setValue (s.filter, juce::dontSendNotification);
         washKnob.setValue (s.wash, juce::dontSendNotification);
         depthKnob.setValue (s.depth, juce::dontSendNotification);
@@ -132,10 +229,10 @@ public:
         auto top = getLocalBounds().removeFromTop (38).reduced (14, 0);
         g.setColour (Theme::accent);
         g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-        g.drawText ("PERFORM", top, juce::Justification::centredLeft);
+        g.drawText ("PERFORM on", top, juce::Justification::centredLeft);
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Right-click anything for MIDI. On a Fire, its PERFORM button puts these on the pads.",
+        g.drawText ("Right-click anything for MIDI. A Fire's PERFORM button puts these on its pads.",
                     top, juce::Justification::centredRight);
 
         for (auto& [name, area] : tiles)
@@ -152,6 +249,7 @@ public:
     {
         tiles.clear();
         auto area = getLocalBounds().reduced (14);
+        targetBox.setBounds (area.getX() + 108, area.getY() - 2, 250, 26);
         area.removeFromTop (28);
         auto row = area.removeFromTop (150);
 
@@ -181,7 +279,17 @@ public:
         knobTile (row, "Duck", depthKnob, depthLabel, "how far groups dip");
 
         area.removeFromTop (12);
-        auto duckArea = tile (area, "Duck on every beat (like a sidechained kick)");
+        auto duckTile = area;
+        if (state.target.isNotEmpty())
+        {
+            auto own = tile (duckTile.removeFromRight (300), "Its ducking");
+            auto line = own.withHeight (30).translated (0, 4);
+            duckButton.setBounds (line.removeFromLeft (110));
+            duckToLabel.setBounds (line.removeFromLeft (30));
+            duckToBox.setBounds (line);
+            duckTile.removeFromRight (12);
+        }
+        auto duckArea = tile (duckTile, "Groups that duck (every beat, or to what they're set to)");
         int x = duckArea.getX(), y = duckArea.getY() + 4;
         for (auto* b : groupButtons)
         {
@@ -231,6 +339,11 @@ private:
     std::array<bool, Perform::MasterFx::numRepeats> repeatDown {};
     RightClickable<juce::Slider> filterKnob, washKnob, depthKnob;
     juce::Label filterLabel, washLabel, depthLabel;
-    juce::String groupNames;
+    juce::String groupNames, targetNames, sourceNames;
+    juce::ComboBox targetBox, duckToBox;
+    RightClickable<juce::TextButton> duckButton { "Ducks" };
+    juce::Label duckToLabel;
+    State state;
+    bool updating = false;
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> tiles;
 };

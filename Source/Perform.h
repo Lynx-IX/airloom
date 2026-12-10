@@ -21,9 +21,6 @@ namespace Perform
 
     inline double posMod (double x, double m)   { const double r = std::fmod (x, m); return r < 0.0 ? r + m : r; }
 
-    // How far down ducking pulls a group (0..1 of its level), set-wide.
-    inline std::atomic<float>& duckDepth()   { static std::atomic<float> d { 0.5f }; return d; }
-
     // A ducked group's gain at clock time 't': down fast on each beat (4 ms), back up over most of
     // the beat - the shape of a group sidechained to a four-on-the-floor kick.
     inline float duckGain (juce::int64 t, double samplesPerBeat, juce::int64 anchor, float depth, double sampleRate)
@@ -39,15 +36,101 @@ namespace Perform
         return 1.0f - depth * (float) (1.0 - rise);
     }
 
-    // Fills 'gains' with a ducked group's gain for the block starting at clock time 'clock'.
-    inline void duckGains (float* gains, int num, juce::int64 clock)
+    // Ducking to what's really playing: a group or channel chosen as a source writes how hard it's
+    // hitting into one of these slots as it plays, and whatever ducks to it reads that back. It
+    // listens to the low end (below about 150 Hz: the kick), and against the source's own recent
+    // peak, so a quiet kick ducks as far as a loud one and a breakdown with no kick doesn't duck.
+    // Everything runs on the audio thread, one engine after another: a source processed earlier
+    // in the block is read sample by sample; one processed later is read a block behind.
+    struct Sidechain
     {
+        static constexpr int numSlots = 8, maxBlock = 8192;
+
+        static Sidechain& slot (int k)   { static Sidechain s[numSlots]; return s[juce::jlimit (0, numSlots - 1, k)]; }
+
+        // The source's output for the block at clock time 'clock' (null: silence).
+        void write (const float* l, const float* r, int num, juce::int64 clock, double sampleRate)
+        {
+            num = juce::jmin (num, maxBlock);
+            const float lpCoeff = (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * 150.0 / sampleRate));
+            const float attack = (float) (1.0 - std::exp (-1.0 / (0.003 * sampleRate)));
+            const float release = (float) (1.0 - std::exp (-1.0 / (0.15 * sampleRate)));
+            const float refFall = (float) std::exp (-1.0 / (3.0 * sampleRate));   // the peak it's measured against fades over seconds
+            for (int i = 0; i < num; ++i)
+            {
+                const float in = l != nullptr ? 0.5f * (l[i] + (r != nullptr ? r[i] : l[i])) : 0.0f;
+                low1 += lpCoeff * (in - low1);
+                low2 += lpCoeff * (low1 - low2);
+                const float level = std::abs (low2);
+                env += (level > env ? attack : release) * (level - env);
+                ref = juce::jmax (env, ref * refFall);
+                float a = 0.0f;
+                if (ref > 0.003f)   // about -50 dB: quieter than that is silence
+                {
+                    const float x = juce::jlimit (0.0f, 1.0f, (env / ref - 0.15f) / 0.6f);
+                    a = x * x * (3.0f - 2.0f * x);
+                }
+                amount[(size_t) i] = a;
+            }
+            if (num > 0)
+                last = amount[(size_t) num - 1];
+            start = clock;
+            length = num;
+        }
+
+        // How far to duck (0..1) at clock time 't'.
+        float at (juce::int64 t) const
+        {
+            if (length > 0 && t >= start && t < start + length)
+                return amount[(size_t) (t - start)];
+            // Not written for a while (the source went away): no ducking.
+            return t - (start + length) < (juce::int64) maxBlock ? last : 0.0f;
+        }
+
+    private:
+        std::array<float, maxBlock> amount {};
+        juce::int64 start = -1;
+        int length = 0;
+        float last = 0.0f, low1 = 0.0f, low2 = 0.0f, env = 0.0f, ref = 0.0f;
+    };
+
+    // How something ducks: not at all, on every beat, or to a Sidechain slot (0..numSlots-1).
+    static constexpr int duckOff = -2, duckBeat = -1;
+
+    // Fills 'gains' with a ducked group's or channel's gain for the block starting at clock time 'clock'.
+    inline void duckGains (float* gains, int num, juce::int64 clock, int mode, float depth)
+    {
+        if (mode >= 0)
+        {
+            const auto& source = Sidechain::slot (mode);
+            for (int i = 0; i < num; ++i)
+                gains[i] = 1.0f - depth * source.at (clock + i);
+            return;
+        }
         auto& g = grid();
         const double spb = g.samplesPerBeat.load(), sr = g.sampleRate.load();
         const auto anchor = g.anchor.load();
-        const float depth = duckDepth().load();
         for (int i = 0; i < num; ++i)
-            gains[i] = duckGain (clock + i, spb, anchor, depth, sr);
+            gains[i] = mode == duckBeat ? duckGain (clock + i, spb, anchor, depth, sr) : 1.0f;
+    }
+
+    // Multiplies a stereo block (and optionally its send) by the duck gains.
+    inline void applyDuck (float* l, float* r, float* sendL, float* sendR, int num, juce::int64 clock, int mode, float depth)
+    {
+        if (mode == duckOff || depth <= 0.0f)
+            return;
+        float block[256];
+        for (int i = 0; i < num; i += 256)
+        {
+            const int n = juce::jmin (256, num - i);
+            duckGains (block, n, clock + i, mode, depth);
+            for (int k = 0; k < n; ++k)
+            {
+                l[i + k] *= block[k];
+                r[i + k] *= block[k];
+                if (sendL != nullptr) { sendL[i + k] *= block[k]; sendR[i + k] *= block[k]; }
+            }
+        }
     }
 
     // A metronome in the main mix: a click on every beat of the grid, higher and louder on beat 1.
@@ -166,6 +249,15 @@ namespace Perform
 
         // Message thread: which repeat is held (-1 none); filter -1 (low-pass closed) .. 0 (open) .. +1 (high-pass); wash 0..1.
         void setRepeat (int which)   { repeat = which; }
+        // Message thread: forget what it held (a channel's slot passing to another channel).
+        void requestClear()          { clearRequested = true; }
+
+        // Audio thread: still doing something - repeating, filtering, or a wash ringing out.
+        bool isBusy() const
+        {
+            return repeating || std::abs (filter.load()) > 0.0f || lowCut.isSmoothing() || highCut.isSmoothing()
+                || washIn.getCurrentValue() > 0.0f || washIn.isSmoothing() || wetEnergy > 1.0e-7f;
+        }
         void setFilter (float f)     { filter = juce::jlimit (-1.0f, 1.0f, f); }
         void setWash (float w)       { wash = juce::jlimit (0.0f, 1.0f, w); }
 
@@ -174,6 +266,19 @@ namespace Perform
         {
             if (history.getNumSamples() == 0 || buffer.getNumChannels() < 2)
                 return;
+            if (clearRequested.exchange (false))
+            {
+                history.clear();
+                delay.clear();
+                reverb.reset();
+                lowPass.reset();
+                highPass.reset();
+                repeating = sliceCopied = false;
+                sliceLength = 0.0;
+                repeatMix.setCurrentAndTargetValue (0.0f);
+                washIn.setCurrentAndTargetValue (0.0f);
+                wetEnergy = 0.0f;
+            }
             const double spb = grid().samplesPerBeat.load();
             const juce::int64 anchor = grid().anchor.load();
             processRepeat (buffer, start, num, clock, spb, anchor);
@@ -342,6 +447,7 @@ namespace Perform
         double sampleRate = 48000.0;
         std::atomic<int> repeat { -1 };
         std::atomic<float> filter { 0.0f }, wash { 0.0f };
+        std::atomic<bool> clearRequested { false };
 
         // Audio thread only:
         juce::AudioBuffer<float> history, slice;

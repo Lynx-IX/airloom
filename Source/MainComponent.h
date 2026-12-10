@@ -408,6 +408,8 @@ private:
     InstrumentChannel::MidiSource midiSourceFor (int instrument) const;
     void updateMidiSources();
     InstrumentChannel::Pedal pedalFor (int instrument) const;
+    juce::String sustainStatus (int instrument) const;
+    juce::StringArray pedalKeyboards;   // controllers that have sent a sustain pedal (by name, without Windows' number)
     // Sustain pedals given to Airloom controls with MIDI learn: (target, control). They don't sustain.
     std::vector<std::pair<juce::String, MidiBinding>> pedalControls() const;
     std::vector<std::pair<juce::String, MidiBinding>> pedalControlsFor (int instrument) const;   // ... those on its pedal
@@ -580,22 +582,46 @@ private:
     std::map<juce::String, LightShow> fireLightShows;
     std::map<juce::String, bool> fireShiftHeld;    // by device name
 
-    // Perform: beat repeat, a filter sweep and wash on the whole mix, and groups ducking on the beat.
+    // Perform: beat repeat, a filter sweep and wash on the master or any group or channel, and
+    // ducking groups and channels on the beat or to a source.
     Perform::MasterFx performFx;
-    float performFilter = 0.0f, performWash = 0.0f;
-    std::vector<std::pair<juce::String, int>> repeatHolds;   // who holds which repeat length (the latest wins)
+    juce::String performTarget;   // what PERFORM acts on: "" the master, "grp.<uid>", "live.<uid>" or "ch.<uid>"
+    struct PerformValues { float filter = 0.0f, wash = 0.0f; };
+    std::map<juce::String, PerformValues> performValues;   // each target's filter and wash
+    PerformValues performValuesFor (const juce::String& target) const;
+    struct RepeatHold { juce::String who; int which = 0; juce::String target; };
+    std::vector<RepeatHold> repeatHolds;   // who holds which repeat length on what (the latest wins)
+    std::set<int> performSlotWarned;
     RightClickable<juce::TextButton> performButton { "PERFORM" };
     juce::Component::SafePointer<PerformPanel> openPerformPanel;
     void showPerformPanel();
+    void switchPressed (int row, int slot);   // PLAY in a Switch group
     PerformPanel::State performState() const;
     void updatePerform();   // each tick: the beat grid and ducking to the audio thread, the Fire's pages
-    void holdRepeat (const juce::String& who, int which, bool down);
-    int heldRepeat() const   { return repeatHolds.empty() ? -1 : repeatHolds.back().second; }
+    void applyPerform();
+    void holdRepeat (const juce::String& who, int which, bool down);   // on what PERFORM is on now
+    void holdRepeatOn (const juce::String& target, const juce::String& who, int which, bool down);
+    int heldRepeatFor (const juce::String& target) const;
+    int heldRepeat() const   { return heldRepeatFor (performTarget); }
     void setPerformFilter (float f);
     void setPerformWash (float w);
     void setDuckDepth (double depth);
-    void toggleDuck (const juce::String& target);    // "grp.<uid>.duck" or "live.<uid>.duck"
+    void setPerformFilterOn (const juce::String& target, float f);
+    void setPerformWashOn (const juce::String& target, float w);
+    void setDuckDepthOn (const juce::String& target, double depth);
+    float duckDepthOf (const juce::String& target) const;
+    void toggleDuck (const juce::String& target);    // "grp.<uid>.duck", "live.<uid>.duck" or "ch.<uid>.duck"
+    void setDuck (const juce::String& id, bool on, const juce::String& to);
     juce::StringArray duckTargets() const;           // loop groups, then live groups (the Fire's second row)
+    juce::String performTargetName (const juce::String& id) const;   // empty: it's gone
+    std::vector<PerformPanel::Target> performTargets() const;
+    std::vector<PerformPanel::Target> duckSources (const juce::String& self) const;
+    struct DuckRef { bool* on = nullptr; juce::String* to = nullptr; double* depth = nullptr; };
+    DuckRef duckRef (const juce::String& id);
+    juce::String describeDuck (const juce::String& id) const;
+    static constexpr int duckMenuOff = 3000, duckMenuBeat = 3001, duckMenuPerform = 3002, duckMenuSource = 3100;
+    void addDuckMenu (juce::PopupMenu& m, const juce::String& id, std::vector<PerformPanel::Target>& sources);
+    bool handleDuckMenu (const juce::String& id, int choice, const std::vector<PerformPanel::Target>& sources);
 
     // A Fire's pages: NOTE (pads play its instruments), DRUM (the chop group), PERFORM (the above).
     enum class FirePage { note, drum, perform };

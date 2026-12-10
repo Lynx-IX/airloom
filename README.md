@@ -110,6 +110,10 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 
 - **PLAY / STOP** fades a loop in or out over the **Fade time**. Loops in the same group play together.
 - **XF** (auto crossfade) fades that channel in while every other loop in the group fades out over the fade time.
+- **Switch groups** (group menu > *Switch: one loop at a time*): PLAY brings a loop straight in - no fade - on the next
+  beat or bar (as **Start** says), from its top, and every other loop in the group stops at that same moment. Put a
+  sustained chord in each channel and play chord progressions, or a drum part per song section and move between them.
+  Pressing the loop that's playing stops it on the next beat or bar. One-shots in the group play as usual.
 - For a **manual crossfade**, move the channel faders yourself. Each channel is a mixer strip with its own vertical
   fader and level meter; the group's fader and meter sit at the left of the group. A channel with its own **FX**
   is metered after them (so a reverb tail shows); the group meter shows the group after its FX and fader.
@@ -251,10 +255,11 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
   you press is a right note. *Any key* plays everything as it comes.
 - *Play from* (in its menu) limits an instrument to one controller, e.g. one keyboard for a pad and another for a
   lead.
-- **Sustain pedal** (in its menu): any controller's sustain pedal (CC 64) holds the instrument's notes - the plug-in
-  itself does the holding, so pianos that know half-pedalling get the in-between values too. Untick *Sustain pedal
-  holds its notes* for instruments the pedal should leave alone (a bass, say). The pedal comes from the keyboard that
-  plays the instrument, or pick *Any controller* or the controller it's plugged into, if that's another one. A pedal
+- **Sustain pedal** (in its menu): a sustain pedal (CC 64) holds the instrument's notes - the plug-in itself does the
+  holding, so pianos that know half-pedalling get the in-between values too. It works when the keyboard the pedal is
+  plugged into plays the instrument; an instrument played from a Fire (which has no pedal socket) or from a keyboard
+  without one shows *Sustain pedal: off* until you pick the controller the pedal is on, or *Any controller*. Untick
+  *Sustain pedal holds its notes* for instruments the pedal should leave alone (a bass, say). A pedal
   that holds notes until you press it works backwards: tick *The pedal on ... works backwards* (kept for each
   controller on this computer). Turning sustain off, changing where the pedal or the notes come from, Stop all,
   opening a set or unplugging a controller lets the pedal up, so nothing hangs. If you give the pedal to an Airloom
@@ -494,7 +499,11 @@ starts off when Airloom opens. (For a click only you hear, use the headphones cu
 
 ## Perform: beat repeat, filter, wash and ducking
 
-**PERFORM** (under the master fader) opens moves for playing live, on the whole mix:
+**PERFORM** (under the master fader) opens moves for playing live. **PERFORM on** at the top picks what the beat
+repeat, filter and wash act on: the whole mix (*Master*), one group, or one channel - beat-repeat only the drums,
+filter only the chords. Each keeps its own filter and wash while you move to another. A group's menu and a channel's
+card (*PERFORM on this channel...*) open the panel already on it. A Fire's PERFORM page and knobs act on whatever is
+picked.
 
 - **Beat repeat:** hold **1/4**, **1/8**, **1/16** or **1/32** and the note-length under way right then repeats, in
   time with the loops; let go and the live sound is back at once. Holding another length while one is held switches to it.
@@ -502,11 +511,18 @@ starts off when Airloom opens. (For a click only you hear, use the headphones cu
   high-pass (it thins out). Double-click it to open it again; in the middle it doesn't touch the sound at all.
 - **Wash:** reverb and a ping-pong echo (a dotted eighth) over everything, the dry sound stepping back as it comes up.
   Turned down, its tail rings out.
-- **Duck on every beat:** a group ducks on each beat and swells back up, the pump a kick sidechain gives. Pick the
-  groups (also in each group's menu: *Duck on every beat*); the **Duck** knob sets how far they dip. Saved with the set.
+- **Duck:** a group or channel dips and swells back up, the pump a kick sidechain gives - either **on every beat**, or
+  **to another group or channel** as it really plays (your drums group, or a kick loop): then it ducks only when that
+  one hits, follows off-beat kicks and fills, and stays still in a breakdown. It listens to the source's low end (the
+  kick) and to how loud it has been lately, so a quiet kick ducks as far as a loud one. Turn groups on and off with the
+  buttons along the bottom (or *Duck* in a group's menu); for the group or channel picked in **PERFORM on**, *Its
+  ducking* turns it on and picks what it ducks to. The **Duck** knob sets how far: on *Master*, for everything that
+  hasn't got a depth of its own; on a group or channel, just for it. Up to eight groups or channels can be ducked to
+  at once. Saved with the set.
 
-Right-click anything on the panel to give it a MIDI button or knob: any controller works. Repeat buttons hold while
-the hardware button is held.
+Right-click anything on the panel to give it a MIDI button or knob: any controller works. With a group or channel
+picked, the knobs and repeat buttons learn for that one (so one knob can filter the drums and another the chords).
+Repeat buttons hold while the hardware button is held.
 
 ## Freeze
 

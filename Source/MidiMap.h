@@ -35,7 +35,8 @@ public:
     {
         return target.startsWith ("ch.") || target.startsWith ("grp.")
             || target.startsWith ("fx.ch.") || target.startsWith ("fx.grp.") || target.startsWith ("fx.space.")
-            || (target.startsWith ("scene.") && target != "scene.next" && target != "scene.prev");
+            || (target.startsWith ("scene.") && target != "scene.next" && target != "scene.prev")
+            || target.contains ("@");   // PERFORM on one of its groups or channels
     }
 
     void removeIf (const std::function<bool (const juce::String&)>& shouldRemove);

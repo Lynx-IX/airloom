@@ -3284,6 +3284,195 @@ namespace FxSelfTest
                    "Ducking dips to " + juce::String (atBeat, 2) + " on the beat and is back to " + juce::String (late, 2) + " by its end");
         }
 
+        // ---- Ducking to what really plays, and PERFORM on one group or channel ----
+        {
+            constexpr double sr = 48000.0;
+            constexpr int block = 512;
+            auto& grid = Perform::grid();
+            grid.anchor = 0;
+            grid.samplesPerBeat = 24000.0;
+            grid.sampleRate = sr;
+
+            // A kick: a 60 Hz thump at the start of each half second (1 s loop), silent between.
+            auto kick = std::make_shared<LoopClip>();
+            kick->sampleRate = sr;
+            kick->data.setSize (2, 48000);
+            kick->data.clear();
+            for (int hit = 0; hit < 2; ++hit)
+                for (int i = 0; i < 4800; ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                        kick->data.setSample (ch, hit * 24000 + i, 0.8f * std::exp (-(float) i / 1500.0f)
+                                                                     * std::sin ((float) i * juce::MathConstants<float>::twoPi * 60.0f / (float) sr));
+            // A steady pad: 1 kHz.
+            auto pad = std::make_shared<LoopClip>();
+            pad->sampleRate = sr;
+            pad->data.setSize (2, 4800);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 4800; ++i)
+                    pad->data.setSample (ch, i, 0.25f * std::sin ((float) i * juce::MathConstants<float>::twoPi / 48.0f));
+
+            LoopChannel drums, chords;
+            drums.prepare (sr, block);
+            chords.prepare (sr, block);
+            drums.setSidechain (0);
+            chords.setDuck (0, 0.8f);
+            drums.startLoop (1, kick, 0.0, 1.0f, 0);
+            chords.startLoop (2, pad, 0.0, 1.0f, 0);
+
+            // Level of the chords in 10 ms windows across 2 s: on the hits, and between them.
+            juce::AudioBuffer<float> drumOut (2, block), chordOut (2, block);
+            float onHit = 1.0f, between = 0.0f;
+            for (juce::int64 t = 0; t < 96000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                drumOut.clear(); chordOut.clear();
+                drums.process (drumOut, 0, block);    // the source first, as the app does
+                chords.process (chordOut, 0, block);
+                if (t >= 48000)
+                {
+                    const auto into = (t % 24000);
+                    const float level = chordOut.getRMSLevel (0, 0, block);
+                    if (into >= 512 && into < 2048)       onHit = juce::jmin (onHit, level);
+                    if (into >= 14000 && into < 22000)    between = juce::jmax (between, level);
+                }
+            }
+            check (onHit < 0.25f * 0.71f * 0.45f && between > 0.25f * 0.71f * 0.9f,
+                   "Ducking to a source dips the chords on each kick (" + juce::String (juce::Decibels::gainToDecibels (onHit / (0.25f * 0.707f)), 1)
+                       + " dB) and leaves them alone between kicks (" + juce::String (juce::Decibels::gainToDecibels (between / (0.25f * 0.707f)), 1) + " dB)");
+
+            // The drums stop (a breakdown): the chords stop ducking.
+            drums.stopLoop (1, 0.01);
+            float breakdown = 0.0f;
+            for (juce::int64 t = 96000; t < 192000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                drumOut.clear(); chordOut.clear();
+                drums.process (drumOut, 0, block);
+                chords.process (chordOut, 0, block);
+                if (t >= 144000)
+                    breakdown = juce::jmax (1.0f - chordOut.getRMSLevel (0, 0, block) / (0.25f * 0.7071f), breakdown);
+            }
+            check (breakdown < 0.05f, "With the source silent, nothing ducks (" + juce::String (breakdown * 100.0f, 1) + "% at most)");
+
+            // A source that's gone (no longer written) lets go too.
+            const float stale = Perform::Sidechain::slot (0).at (192000 + 4 * Perform::Sidechain::maxBlock);
+            check (stale == 0.0f, "A duck source that's gone stops ducking");
+
+            // One channel ducks on the beat; the other channel in the same group doesn't.
+            LoopChannel row;
+            row.prepare (sr, block);
+            LoopChannel::Extras beat;
+            beat.duck = Perform::duckBeat;
+            beat.duckDepth = 1.0f;
+            row.setOwnerExtras (3, beat);
+            row.startLoop (3, pad, 0.0, 1.0f, 0);
+            juce::AudioBuffer<float> rowOut (2, block);
+            float rowOnBeat = 1.0f;
+            for (juce::int64 t = 0; t < 48000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                row.process (rowOut, 0, block);
+                if (t >= 24000 && t < 24000 + 1024)
+                    rowOnBeat = juce::jmin (rowOnBeat, rowOut.getRMSLevel (0, 0, block));
+            }
+            const bool channelDucks = rowOnBeat < 0.25f * 0.7071f * 0.4f;
+            row.setAllExtras ({});   // no longer ducks: its slot is freed and it plays straight
+            float released = 1.0f;
+            for (juce::int64 t = 48000; t < 96000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                row.process (rowOut, 0, block);
+                if (t >= 72000 && t < 72000 + 1024)
+                    released = juce::jmin (released, rowOut.getRMSLevel (0, 0, block));
+            }
+            check (channelDucks && released > 0.25f * 0.7071f * 0.95f,
+                   "A channel ducks on the beat by itself, and stops when its ducking is taken off");
+
+            // PERFORM's filter on one channel: closed, its 1 kHz tone is muffled; the group's other channel isn't.
+            LoopChannel mixed;
+            mixed.prepare (sr, block);
+            LoopChannel::Extras muffled;
+            muffled.perform = true;
+            muffled.filter = -1.0f;
+            mixed.setOwnerExtras (4, muffled);
+            mixed.startLoop (4, pad, 0.0, 1.0f, 0);
+            float filtered = 0.0f;
+            for (juce::int64 t = 0; t < 48000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                mixed.process (rowOut, 0, block);
+                filtered = rowOut.getRMSLevel (0, 0, block);
+            }
+            mixed.startLoop (5, pad, 0.0, 1.0f, 0);
+            float both = 0.0f;
+            for (juce::int64 t = 48000; t < 96000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                mixed.process (rowOut, 0, block);
+                both = rowOut.getRMSLevel (0, 0, block);
+            }
+            check (filtered < 0.25f * 0.7071f * 0.2f && both > 0.25f * 0.7071f * 0.8f,
+                   "PERFORM's filter on one channel muffles only that channel (" + juce::String (juce::Decibels::gainToDecibels (filtered / (0.25f * 0.7071f)), 1) + " dB)");
+
+            // And on a whole group.
+            LoopChannel group;
+            group.prepare (sr, block);
+            group.setPerform (-1, -1.0f, 0.0f);
+            group.startLoop (6, pad, 0.0, 1.0f, 0);
+            float groupLevel = 0.0f;
+            for (juce::int64 t = 0; t < 48000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                group.process (rowOut, 0, block);
+                groupLevel = rowOut.getRMSLevel (0, 0, block);
+            }
+            group.setPerform (-1, 0.0f, 0.0f);
+            float opened = 0.0f;
+            for (juce::int64 t = 48000; t < 96000; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                group.process (rowOut, 0, block);
+                opened = rowOut.getRMSLevel (0, 0, block);
+            }
+            check (groupLevel < 0.25f * 0.7071f * 0.2f && opened > 0.25f * 0.7071f * 0.95f,
+                   "PERFORM's filter on a group muffles it, and opening it brings it back");
+
+            // A Switch group's move: the new loop straight in on the grid point, the old one out at the same moment.
+            LoopChannel sw;
+            sw.prepare (sr, block);
+            LoopPlayer::blockClock = 0;
+            sw.startLoop (8, pad, 0.0, 1.0f, 0);
+            for (juce::int64 t = 0; t < 24000; t += block) { LoopPlayer::blockClock = t; rowOut.clear(); sw.process (rowOut, 0, block); }
+            const juce::int64 at = 24000 + 4096;
+            sw.stopLoop (8, 0.01, at);
+            sw.startLoop (9, kick, 0.01, 1.0f, at, at);
+            float beforeSwitch = 0.0f, oldAfter = 1.0f;
+            bool newAtGrid = false;
+            for (juce::int64 t = 24064; t < 24064 + 12 * block; t += block)
+            {
+                LoopPlayer::blockClock = t;
+                rowOut.clear();
+                sw.process (rowOut, 0, block);
+                if (t + block <= at)
+                    beforeSwitch = juce::jmax (beforeSwitch, rowOut.getRMSLevel (0, 0, block));
+                const float oldPeak = sw.takeOwnerPeak (8);
+                if (t > at + 1024)
+                    oldAfter = juce::jmin (oldAfter, oldPeak);
+                const juce::int64 kickIn = at + 480;   // the kick, 10 ms in
+                if (t <= kickIn && kickIn + 32 <= t + block)
+                    newAtGrid = rowOut.getMagnitude (0, (int) (kickIn - t), 32) > 0.05f;
+            }
+            check (beforeSwitch > 0.15f && newAtGrid && oldAfter < 1.0e-4f,
+                   "Switching: the old loop plays up to the grid point, the new one comes straight in on it, and the old one is gone");
+            LoopPlayer::blockClock = 0;
+        }
+
         // ---- The click in the main mix: on the beats, beat 1 louder, silent when off ----
         {
             auto& grid = Perform::grid();

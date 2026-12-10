@@ -256,6 +256,8 @@ private:
             remove->setColour (juce::TextButton::textColourOffId, Theme::danger);
             l.items.push_back (remove);
             t.lines.push_back (l);
+            if (s.hasFile)
+                t.lines.push_back ({ "Its own beat repeat, filter, wash and ducking", { button ("PERFORM on this channel...", 700) } });
             t.lines.push_back ({ {}, { moreButton ("Everything as a menu...", More::everything) } });
             tiles.push_back (std::move (t));
         }
