@@ -13,7 +13,27 @@ public:
     juce::ComboBox lengthBox;
     juce::TextButton firstNoteButton { "1ST NOTE" };
 
-    static constexpr int buttonsWidth = 100 + 6 + 64 + 6 + 64 + 10 + 156 + 6 + 84;   // REC to the 1ST NOTE switch
+    // REC to the 1ST NOTE switch: full size, or tighter (1) and tightest (2) for narrow windows.
+    struct Widths { int rec, dub, undo, beforeLength, length, firstNote; };
+    static Widths widthsFor (int tightness)
+    {
+        return tightness >= 2 ? Widths { 76, 56, 56, 6, 116, 60 }
+             : tightness == 1 ? Widths { 84, 58, 58, 8, 136, 64 }
+                              : Widths { 100, 64, 64, 10, 156, 84 };
+    }
+    static int buttonsWidthFor (int tightness)
+    {
+        const auto w = widthsFor (tightness);
+        return w.rec + 6 + w.dub + 6 + w.undo + w.beforeLength + w.length + 6 + w.firstNote;
+    }
+    void setTightness (int t)
+    {
+        if (t != tightness)
+        {
+            tightness = t;
+            resized();
+        }
+    }
 
     LooperBar()
     {
@@ -83,16 +103,19 @@ public:
 
     void resized() override
     {
+        auto w = widthsFor (tightness);
+        // Narrower than even that (a small window): the length box gives way, so every button stays.
+        w.length = juce::jmax (64, w.length - juce::jmax (0, buttonsWidthFor (tightness) - getWidth()));
         auto area = getLocalBounds();
-        recButton.setBounds (area.removeFromLeft (100));
+        recButton.setBounds (area.removeFromLeft (w.rec));
         area.removeFromLeft (6);
-        dubButton.setBounds (area.removeFromLeft (64));
+        dubButton.setBounds (area.removeFromLeft (w.dub));
         area.removeFromLeft (6);
-        undoButton.setBounds (area.removeFromLeft (64));
-        area.removeFromLeft (10);
-        lengthBox.setBounds (area.removeFromLeft (156).reduced (0, 4));
+        undoButton.setBounds (area.removeFromLeft (w.undo));
+        area.removeFromLeft (w.beforeLength);
+        lengthBox.setBounds (area.removeFromLeft (w.length).reduced (0, 4));
         area.removeFromLeft (6);
-        firstNoteButton.setBounds (area.removeFromLeft (84).reduced (0, 4));
+        firstNoteButton.setBounds (area.removeFromLeft (w.firstNote).reduced (0, 4));
         area.removeFromLeft (12);
         statusArea = area;
     }
@@ -100,5 +123,6 @@ public:
 private:
     juce::String status;
     bool recording = false, overdubbing = false;
+    int tightness = 0;
     juce::Rectangle<int> statusArea;
 };

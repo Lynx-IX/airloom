@@ -298,7 +298,10 @@ window is open, with no scanning. Airloom doesn't include or change any of them;
 
 ## Recording loops
 
-The looper controls (REC, DUB, UNDO, loop length and status) sit in the middle of the bottom bar.
+The bottom bar has **STOP ALL** on the left, then three labelled sections: **PLAY** (FREEZE, PERFORM, the fade time
+and *Loops in*), **RECORD** (REC, DUB, UNDO, loop length, 1ST NOTE and the looper's status) and **TEMPO** (the beat
+lights, BPM, SYNC, CLICK and TAP). In a narrower window they tighten up: the fade time reads "8 s fade", PERFORM moves
+under the master fader, and the looper's status moves to the line above the bar.
 
 1. **ARM** the input(s) you want to record (or press a MIDI button assigned to ARM).
 2. Press **REC** and play. The status shows the time.
@@ -337,7 +340,7 @@ The looper controls (REC, DUB, UNDO, loop length and status) sit in the middle o
 
 ## Recording from the first note
 
-Press **1ST NOTE** (next to the loop length in the bottom bar) and REC no longer starts straight away or counts in:
+Press **1ST NOTE** (next to the loop length in the bottom bar's RECORD section) and REC no longer starts straight away or counts in:
 it waits - *WAITING FOR THE FIRST NOTE* - until you play, then records from there. You come in when you're ready.
 
 - **In time with the loops:** with loops playing, the new loop starts on the bar line nearest your first note (with
@@ -362,7 +365,7 @@ about 1 GB an hour at 48 kHz.
 
 ## Starting loops in time
 
-**Loops in: now / beat / bar** (next to SYNC) sets when a loop you press comes in. On *beat* or *bar* it waits for the
+**Loops in: now / beat / bar** (in the bottom bar's PLAY section) sets when a loop you press comes in. On *beat* or *bar* it waits for the
 next beat or bar at the BPM, counted from the loops already playing, so it lands in time with them - and in a
 crossfade the old loop starts fading at that same moment. A press just after the beat (within 50 ms) still counts as
 on it. With nothing playing, a loop starts straight away and the beat grid starts with it. TAP and SYNC also reset

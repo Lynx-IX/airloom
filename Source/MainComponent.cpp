@@ -10346,10 +10346,28 @@ void MainComponent::paint (juce::Graphics& g)
     g.drawHorizontalLine (headerBottom, 0.0f, (float) getWidth());
     g.drawHorizontalLine (footerTop, 0.0f, (float) getWidth());
 
-    // The transport in sections: stop and freeze | the looper | fade time | tempo.
-    g.setColour (Theme::panelEdge);
-    for (int x : transportDividers)
-        g.fillRect ((float) x, (float) freezeButton.getY() + 2.0f, 1.0f, (float) freezeButton.getHeight() - 4.0f);
+    // The bottom bar's clusters: a frame each, with its name set into the top edge.
+    {
+        static const char* names[] = { "PLAY", "RECORD", "TEMPO" };
+        const auto legendFont = Theme::heading (10.0f, 0.2f);
+        for (size_t i = 0; i < clusterAreas.size(); ++i)
+        {
+            const auto r = clusterAreas[i].toFloat();
+            if (r.isEmpty())
+                continue;
+            g.setColour (Theme::background.withAlpha (0.45f));
+            g.fillRoundedRectangle (r, 6.0f);
+            g.setColour (Theme::panelEdge);
+            g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+            const auto legendWidth = (float) juce::GlyphArrangement::getStringWidthInt (legendFont, names[i]) + 12.0f;
+            const juce::Rectangle<float> legend (r.getX() + 10.0f, r.getY() - 6.0f, legendWidth, 12.0f);
+            g.setColour (Theme::panel);
+            g.fillRect (legend);
+            g.setColour (Theme::textDim);
+            g.setFont (legendFont);
+            g.drawText (names[i], legend, juce::Justification::centred, false);
+        }
+    }
 
     // Header: app name, set name and audio device status.
     auto header = headerArea;
@@ -10501,60 +10519,83 @@ void MainComponent::resized()
     headerArea.removeFromRight (12);
     area.removeFromTop (12);
 
-    // Bottom bar: stop all, the looper, fade time, then tempo on the right.
+    // Bottom bar: STOP ALL, then three labelled clusters - PLAY (freeze, perform, fade time, when
+    // loops come in), RECORD (the looper) and TEMPO. The clusters' frames and names are painted.
     auto bottom = area.removeFromBottom (60);
 
-    // In a narrow window (a laptop, or not maximised) everything tightens up and the
-    // "BPM" label goes, so the looper keeps room for its length box.
-    const bool narrow = bottom.getWidth() < 1720;
-    const int gap = narrow ? 12 : 20;
+    // Full size if it all fits; then tighter; then PERFORM moves under the master fader; then
+    // tightest (the "BPM" and "Fade" labels go, the fade time says it instead).
+    struct Sizes { int tightness, pad, gap, clusterGap, stop, freeze, perform, fadeLabel, fadeSlider, fadeText,
+                   loopsIn, beats, bpmLabel, bpm, sync, click, tap; };
+    static constexpr Sizes full    { 0, 8, 8, 14, 130, 104, 104, 72, 150, 60, 130, 110, 40, 104, 62, 68, 62 },
+                           tighter { 1, 8, 6, 10, 100, 84, 90, 40, 124, 48, 120, 92, 0, 84, 56, 60, 54 },
+                           tightest { 2, 6, 4, 6, 88, 74, 90, 0, 136, 74, 108, 76, 0, 80, 54, 58, 52 };
+    auto playWidthOf = [] (const Sizes& z, bool withPerform)
+    {
+        return z.pad * 2 + z.freeze + z.gap + (withPerform ? z.perform + z.gap : 0) + z.fadeLabel + z.fadeSlider + z.gap + z.loopsIn;
+    };
+    auto tempoWidthOf = [] (const Sizes& z)
+    {
+        return z.pad * 2 + z.beats + z.gap + z.bpmLabel + z.bpm + z.gap + z.sync + z.gap + z.click + z.gap + z.tap;
+    };
+    auto needs = [&] (const Sizes& z, bool withPerform)
+    {
+        return z.stop + z.clusterGap * 3 + playWidthOf (z, withPerform) + z.pad * 2 + LooperBar::buttonsWidthFor (z.tightness) + tempoWidthOf (z);
+    };
+    const int width = bottom.getWidth();
+    const Sizes& z = needs (full, true) <= width ? full : needs (tighter, false) <= width ? tighter : tightest;
+    performInBottomBar = needs (z, true) <= width;
 
-    stopAllButton.setBounds (bottom.removeFromLeft (narrow ? 110 : 150));
-    bottom.removeFromLeft (10);
-    freezeButton.setBounds (bottom.removeFromLeft (narrow ? 90 : 110).withSizeKeepingCentre (narrow ? 90 : 110, 40));
-    // PERFORM beside FREEZE: the moves for playing live. A window too narrow for it keeps it under the master.
-    performInBottomBar = bottom.getWidth() >= 1300;
+    looperBar.setTightness (z.tightness);
+    fadeTimeLabel.setText (z.tightness == 0 ? "Fade time" : "Fade", juce::dontSendNotification);
+    fadeTimeLabel.setVisible (z.fadeLabel > 0);
+    fadeTimeSlider.setTextValueSuffix (z.fadeLabel > 0 ? " s" : " s fade");
+    fadeTimeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, z.fadeText, 24);
+    const int pad = z.pad, gap = z.gap, clusterGap = z.clusterGap;
+    const int stopW = z.stop, freezeW = z.freeze, performW = z.perform, fadeLabelW = z.fadeLabel, fadeSliderW = z.fadeSlider,
+              loopsInW = z.loopsIn, beatsW = z.beats, bpmLabelW = z.bpmLabel, bpmW = z.bpm, syncW = z.sync, clickW = z.click, tapW = z.tap;
+    const int tempoW = tempoWidthOf (z);
+    auto playWidth = [&] (bool withPerform) { return playWidthOf (z, withPerform); };
+    const int recordMin = pad * 2 + LooperBar::buttonsWidthFor (z.tightness);
+
+    stopAllButton.setBounds (bottom.removeFromLeft (stopW));
+    bottom.removeFromLeft (clusterGap);
+    auto play = bottom.removeFromLeft (playWidth (performInBottomBar));
+    auto tempo = bottom.removeFromRight (tempoW);
+    bottom.removeFromLeft (clusterGap);
+    bottom.removeFromRight (clusterGap);
+    // RECORD sits between them; it widens for the looper's status line, then stays centred.
+    auto record = bottom.withSizeKeepingCentre (juce::jmin (bottom.getWidth(), recordMin + 380), bottom.getHeight());
+    clusterAreas = { play.reduced (0, 2), record.reduced (0, 2), tempo.reduced (0, 2) };
+    auto row = [pad] (juce::Rectangle<int> r) { return r.reduced (pad, 0).withSizeKeepingCentre (r.getWidth() - pad * 2, 40); };
+
+    auto p = row (play);
+    freezeButton.setBounds (p.removeFromLeft (freezeW));
+    p.removeFromLeft (gap);
     if (performInBottomBar)
     {
-        bottom.removeFromLeft (10);
-        performButton.setBounds (bottom.removeFromLeft (narrow ? 96 : 110).withSizeKeepingCentre (narrow ? 96 : 110, 40));
+        performButton.setBounds (p.removeFromLeft (performW));
+        p.removeFromLeft (gap);
     }
-    bottom.removeFromLeft (gap);
-    auto controls = bottom.withSizeKeepingCentre (bottom.getWidth(), 40);
+    fadeTimeLabel.setBounds (p.removeFromLeft (fadeLabelW));
+    fadeTimeSlider.setBounds (p.removeFromLeft (fadeSliderW));
+    p.removeFromLeft (gap);
+    loopStartBox.setBounds (p.removeFromLeft (loopsInW).reduced (0, 4));
 
-    auto tempo = controls.removeFromRight (narrow ? 534 : 664);
-    const int tempoGap = narrow ? 6 : 8;
-    tapButton.setBounds (tempo.removeFromRight (narrow ? 56 : 64));
-    tempo.removeFromRight (tempoGap);
-    clickButton.setBounds (tempo.removeFromRight (narrow ? 62 : 70));
-    tempo.removeFromRight (tempoGap);
-    syncButton.setBounds (tempo.removeFromRight (narrow ? 58 : 64));
-    tempo.removeFromRight (tempoGap);
-    loopStartBox.setBounds (tempo.removeFromRight (narrow ? 128 : 136).reduced (0, 4));
-    tempo.removeFromRight (tempoGap);
-    bpmSlider.setBounds (tempo.removeFromRight (narrow ? 88 : 110));
-    tempo.removeFromRight (narrow ? 8 : 12);
-    beatIndicator.setBounds (tempo.removeFromRight (narrow ? 112 : 136).reduced (0, 8));
-    bpmLabel.setVisible (! narrow);
-    bpmLabel.setBounds (tempo);
-    controls.removeFromRight (narrow ? 12 : 24);
+    looperBar.setBounds (row (record));
 
-    auto fade = controls.removeFromRight (narrow ? 176 : 280);
-    fadeTimeLabel.setBounds (fade.removeFromLeft (narrow ? 64 : 76));
-    fadeTimeSlider.setBounds (fade);
-    controls.removeFromRight (gap);
-
-    // The looper's buttons sit centred between FREEZE and the fade time, with its
-    // status text trailing to the right (moved left if that text would be squeezed).
-    const int leftEdge = performInBottomBar ? performButton.getRight() : freezeButton.getRight();
-    const int centredX = (leftEdge + controls.getRight()) / 2 - LooperBar::buttonsWidth / 2;
-    const int looperX = juce::jlimit (controls.getX(), juce::jmax (controls.getX(), controls.getRight() - LooperBar::buttonsWidth - 160), centredX);
-    const int looperWidth = juce::jmin (640, controls.getRight() - looperX);
-    looperBar.setBounds (controls.withX (looperX).withWidth (looperWidth));
-
-    transportDividers = { (leftEdge + looperBar.getX()) / 2,
-                          fadeTimeLabel.getX() - gap / 2,
-                          (fadeTimeSlider.getRight() + (bpmLabel.isVisible() ? bpmLabel.getX() : beatIndicator.getX())) / 2 };
+    auto t = row (tempo);
+    beatIndicator.setBounds (t.removeFromLeft (beatsW).reduced (0, 8));
+    t.removeFromLeft (gap);
+    bpmLabel.setVisible (bpmLabelW > 0);
+    bpmLabel.setBounds (t.removeFromLeft (bpmLabelW).withTrimmedRight (6));
+    bpmSlider.setBounds (t.removeFromLeft (bpmW));
+    t.removeFromLeft (gap);
+    syncButton.setBounds (t.removeFromLeft (syncW));
+    t.removeFromLeft (gap);
+    clickButton.setBounds (t.removeFromLeft (clickW));
+    t.removeFromLeft (gap);
+    tapButton.setBounds (t.removeFromLeft (tapW));
 
     messageArea = area.removeFromBottom (30);
     area.removeFromBottom (6);

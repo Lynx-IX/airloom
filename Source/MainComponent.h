@@ -778,7 +778,7 @@ private:
     // Beats since the reference point: REC while recording, otherwise the last TAP.
     double currentBeatPosition (bool& recording) const;
     juce::Rectangle<int> headerArea, messageArea;
-    std::vector<int> transportDividers;   // x of the thin lines between the bottom bar's sections
+    std::array<juce::Rectangle<int>, 3> clusterAreas;   // the bottom bar's PLAY, RECORD and TEMPO frames
     ToastStack toasts;                    // confirmations and errors, top right
     juce::Rectangle<int> busyArea;        // the end of the status line: what's loading or saving
     juce::String busyText;
