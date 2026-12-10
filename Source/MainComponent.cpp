@@ -5357,12 +5357,19 @@ void MainComponent::showInputMenu (int i)
     m.addItem (20, "Record loops with effects", true, in.recordWithFx);
     m.addItem (21, "Record loops dry (change effects later)", true, ! in.recordWithFx);
     m.addSeparator();
+    const auto performId = "input." + in.uid;
+    std::vector<PerformPanel::Target> duckSourceList;
+    addDuckMenu (m, performId, duckSourceList);
+    m.addSeparator();
     addMoveToGroupMenu (m, in.group);
     m.addItem (40, "Remove input", liveSet.inputs.size() > 1);
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.inputStrips[i]), [this, i, effects] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.inputStrips[i]),
+                     [this, i, effects, performId, duckSourceList] (int r)
     {
         if (r == 0)
+            return;
+        if (handleDuckMenu (performId, r, duckSourceList))
             return;
 
         if (r >= 900 && r < 900 + (int) liveSet.liveGroups.size())
@@ -5910,12 +5917,19 @@ void MainComponent::showInstrumentMenu (int i)
     m.addItem (30, "Record loops with effects", true, inst.recordWithFx);
     m.addItem (31, "Record loops dry (change effects later)", true, ! inst.recordWithFx);
     m.addSeparator();
+    const auto performId = "instrument." + inst.uid;
+    std::vector<PerformPanel::Target> duckSourceList;
+    addDuckMenu (m, performId, duckSourceList);
+    m.addSeparator();
     addMoveToGroupMenu (m, inst.group);
     m.addItem (40, "Remove instrument");
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.instrumentStrips[i]), [this, i, types, devices, pedalDevices, pedalNames, pedalTargets] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.instrumentStrips[i]),
+                     [this, i, types, devices, pedalDevices, pedalNames, pedalTargets, performId, duckSourceList] (int r)
     {
         if (i >= (int) liveSet.instruments.size() || r == 0)
+            return;
+        if (handleDuckMenu (performId, r, duckSourceList))
             return;
 
         if (r >= 900 && r < 900 + (int) liveSet.liveGroups.size())
@@ -9219,6 +9233,14 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
             continue;
         }
 
+        // An input's or instrument's ducking: "input.<uid>.duck" / "instrument.<uid>.duck".
+        if (target.startsWith ("input.") || target.startsWith ("instrument."))
+        {
+            if (pressed && target.endsWith (".duck"))
+                toggleDuck (target);
+            continue;
+        }
+
         // A live group: "live.<uid>.fader" or ".mute".
         if (target.startsWith ("live."))
         {
@@ -9559,7 +9581,13 @@ juce::String MainComponent::describeTarget (const juce::String& t) const
             for (const auto& s : r.slots)
                 if (s.uid == uid)
                     return (s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension())
-                         + (control == "play" ? "" : control == "xf" ? " crossfade" : control == "dub" ? " overdub" : " volume");
+                         + (control == "play" ? "" : control == "xf" ? " crossfade" : control == "dub" ? " overdub"
+                            : control == "duck" ? " ducking" : " volume");
+    if (t.startsWith ("input.") || t.startsWith ("instrument."))
+    {
+        const auto name = performTargetName (t.upToLastOccurrenceOf (".", false, false));
+        return (name.isNotEmpty() ? name : juce::String ("an input or instrument that's gone")) + " " + (control == "duck" ? "ducking" : control);
+    }
     if (t.startsWith ("grp."))
         for (const auto& r : liveSet.rows)
             if (r.uid == uid)
@@ -10442,7 +10470,35 @@ juce::String MainComponent::performTargetName (const juce::String& id) const
             for (const auto& s : r.slots)
                 if (s.uid == uid && s.file != juce::File())
                     return r.name + ": " + (s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension());
+    // An input or instrument: "<its group>: <its name>".
+    auto groupName = [this] (const juce::String& g)
+    {
+        const int k = liveGroupIndex (g);
+        return k >= 0 ? liveSet.liveGroups[(size_t) k].name + ": " : juce::String();
+    };
+    if (id.startsWith ("input."))
+        if (const int i = inputIndexOf (uid); i >= 0)
+            return groupName (liveSet.inputs[(size_t) i].group) + liveSet.inputs[(size_t) i].name;
+    if (id.startsWith ("instrument."))
+        if (const int i = instrumentIndexOf (uid); i >= 0)
+            return groupName (liveSet.instruments[(size_t) i].group) + instrumentName (i);
     return {};   // gone
+}
+
+int MainComponent::inputIndexOf (const juce::String& uid) const
+{
+    for (int i = 0; i < (int) liveSet.inputs.size(); ++i)
+        if (liveSet.inputs[(size_t) i].uid == uid)
+            return i;
+    return -1;
+}
+
+int MainComponent::instrumentIndexOf (const juce::String& uid) const
+{
+    for (int i = 0; i < (int) liveSet.instruments.size(); ++i)
+        if (liveSet.instruments[(size_t) i].uid == uid)
+            return i;
+    return -1;
 }
 
 // What PERFORM can act on: the master, then each group with its channels, then the live groups.
@@ -10457,7 +10513,20 @@ std::vector<PerformPanel::Target> MainComponent::performTargets() const
                 targets.push_back ({ "ch." + s.uid, "    " + performTargetName ("ch." + s.uid) });
     }
     for (const auto& g : liveSet.liveGroups)
+    {
         targets.push_back ({ "live." + g.uid, "Group: " + g.name });
+        // Its inputs and instruments, in their order in the group.
+        std::vector<std::pair<int, juce::String>> members;
+        for (const auto& in : liveSet.inputs)
+            if (in.group == g.uid)
+                members.push_back ({ in.order, "input." + in.uid });
+        for (const auto& inst : liveSet.instruments)
+            if (inst.group == g.uid)
+                members.push_back ({ inst.order, "instrument." + inst.uid });
+        std::stable_sort (members.begin(), members.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& m : members)
+            targets.push_back ({ m.second, "    " + performTargetName (m.second) });
+    }
     return targets;
 }
 
@@ -10490,6 +10559,18 @@ MainComponent::DuckRef MainComponent::duckRef (const juce::String& id)
             for (auto& s : r.slots)
                 if (s.uid == uid)
                     return { &s.duck, &s.duckTo, &s.duckDepth };
+    if (id.startsWith ("input."))
+        if (const int i = inputIndexOf (uid); i >= 0)
+        {
+            auto& in = liveSet.inputs[(size_t) i];
+            return { &in.duck, &in.duckTo, &in.duckDepth };
+        }
+    if (id.startsWith ("instrument."))
+        if (const int i = instrumentIndexOf (uid); i >= 0)
+        {
+            auto& inst = liveSet.instruments[(size_t) i];
+            return { &inst.duck, &inst.duckTo, &inst.duckDepth };
+        }
     return {};
 }
 
@@ -10581,6 +10662,10 @@ void MainComponent::applyPerform()
     }
     for (const auto& g : liveSet.liveGroups)
         duckMode ("live." + g.uid, g.duck, g.duckTo);
+    for (const auto& in : liveSet.inputs)
+        duckMode ("input." + in.uid, in.duck, in.duckTo);
+    for (const auto& inst : liveSet.instruments)
+        duckMode ("instrument." + inst.uid, inst.duck, inst.duckTo);
 
     const auto master = performValuesFor ({});
     performFx.setRepeat (heldRepeatFor ({}));
@@ -10649,6 +10734,47 @@ void MainComponent::applyPerform()
             liveBuses[(size_t) k]->setDuck (Perform::duckOff, 0.0f);
             liveBuses[(size_t) k]->setSidechain (-1);
             liveBuses[(size_t) k]->setPerform (-1, 0.0f, 0.0f);
+        }
+
+    // Each input and instrument: its own PERFORM and ducking (engines past the end are reset).
+    auto applyStrip = [&] (Perform::Strip& strip, const juce::String& id, bool duck, const juce::String& to, double depth)
+    {
+        const auto v = performValuesFor (id);
+        strip.setDuck (duckMode (id, duck, to), depthOf (depth));
+        strip.setSidechain (sidechainOf (id));
+        strip.setPerform (heldRepeatFor (id), v.filter, v.wash);
+    };
+    auto resetStrip = [] (Perform::Strip& strip)
+    {
+        strip.setDuck (Perform::duckOff, 0.0f);
+        strip.setSidechain (-1);
+        strip.setPerform (-1, 0.0f, 0.0f);
+    };
+    for (int i = 0; i < LiveSet::maxInputs; ++i)
+        if (inputEngines[(size_t) i] != nullptr)
+        {
+            if (i < (int) liveSet.inputs.size())
+            {
+                const auto& in = liveSet.inputs[(size_t) i];
+                applyStrip (inputEngines[(size_t) i]->getPerform(), "input." + in.uid, in.duck, in.duckTo, in.duckDepth);
+            }
+            else
+            {
+                resetStrip (inputEngines[(size_t) i]->getPerform());
+            }
+        }
+    for (int i = 0; i < LiveSet::maxInstruments; ++i)
+        if (instrumentEngines[(size_t) i] != nullptr)
+        {
+            if (i < (int) liveSet.instruments.size())
+            {
+                const auto& inst = liveSet.instruments[(size_t) i];
+                applyStrip (instrumentEngines[(size_t) i]->getPerform(), "instrument." + inst.uid, inst.duck, inst.duckTo, inst.duckDepth);
+            }
+            else
+            {
+                resetStrip (instrumentEngines[(size_t) i]->getPerform());
+            }
         }
 }
 

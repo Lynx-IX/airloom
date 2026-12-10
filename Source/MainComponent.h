@@ -598,7 +598,9 @@ private:
     RightClickable<juce::TextButton> performButton { "PERFORM" };
     juce::Component::SafePointer<PerformPanel> openPerformPanel;
     void showPerformPanel();
-    void switchPressed (int row, int slot);   // PLAY in a Switch group
+    void switchPressed (int row, int slot);
+    int inputIndexOf (const juce::String& uid) const;        // -1 if there's none
+    int instrumentIndexOf (const juce::String& uid) const;   // -1 if there's none   // PLAY in a Switch group
     PerformPanel::State performState() const;
     void updatePerform();   // each tick: the beat grid and ducking to the audio thread, the Fire's pages
     void applyPerform();

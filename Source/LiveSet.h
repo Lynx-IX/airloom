@@ -114,6 +114,10 @@ struct LiveSet
 
         juce::String group;            // the uid of the live group it sits in
         int order = 0;                 // its place in the group (lower first; ties: inputs, then by index)
+        bool duck = false;             // ducks (PERFORM): on every beat, or to a source
+        juce::String duckTo;           // what it ducks to: "" every beat, else a source id
+        double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
+        juce::String uid = newUid();   // what PERFORM and ducking refer to ("input.<uid>" / "instrument.<uid>")
 
         bool armed = false;            // runtime: feeds the looper; never restored, for safety
     };
@@ -164,6 +168,10 @@ struct LiveSet
         juce::String pedalSource, pedalSourceId;   // that device (its name when last seen, and its USB path)
         juce::String group;            // the uid of the live group it sits in
         int order = 0;                 // its place in the group, like an input's
+        bool duck = false;             // ducks (PERFORM): on every beat, or to a source
+        juce::String duckTo;           // what it ducks to: "" every beat, else a source id
+        double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
+        juce::String uid = newUid();   // what PERFORM and ducking refer to ("input.<uid>" / "instrument.<uid>")
 
         bool armed = false;            // runtime, like the inputs
     };

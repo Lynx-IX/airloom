@@ -466,4 +466,68 @@ namespace Perform
         juce::SmoothedValue<float> washIn;
         float wetEnergy = 0.0f;
     };
+
+    // An input's or instrument's own PERFORM (beat repeat, filter, wash) and ducking, as a
+    // group has (see LiveGroupBus). Setters from the message thread; the rest audio thread.
+    struct Strip
+    {
+        void prepare (double sampleRate, int maxBlock)
+        {
+            rate = sampleRate;
+            block = maxBlock;
+            if (owned != nullptr)
+                owned->prepare (rate, block);
+        }
+
+        // Made the first time anything is on.
+        void setPerform (int repeat, float filter, float wash)
+        {
+            if (owned == nullptr)
+            {
+                if (repeat < 0 && filter == 0.0f && wash <= 0.0f)
+                    return;
+                owned = std::make_unique<MasterFx>();
+                owned->prepare (rate, block);
+                perform = owned.get();
+            }
+            owned->setRepeat (repeat);
+            owned->setFilter (filter);
+            owned->setWash (wash);
+        }
+        void setDuck (int mode, float depth)   { duckMode = mode; duckDepth = depth; }
+        void setSidechain (int k)              { sidechain = k; }
+        bool isSidechainSource() const         { return sidechain.load() >= 0; }
+
+        // After the strip's own effects.
+        void process (juce::AudioBuffer<float>& buffer, int num, juce::int64 clock)
+        {
+            if (auto* p = perform.load())
+                p->process (buffer, 0, num, clock);
+        }
+
+        // After its fader: heard here as a duck source, then ducked itself (sends are taken after).
+        void duck (juce::AudioBuffer<float>& buffer, int num, juce::int64 clock)
+        {
+            float* l = buffer.getWritePointer (0);
+            float* r = buffer.getWritePointer (1);
+            if (const int k = sidechain.load(); k >= 0)
+                Sidechain::slot (k).write (l, r, num, clock, rate);
+            applyDuck (l, r, nullptr, nullptr, num, clock, duckMode.load(), duckDepth.load());
+        }
+
+        // Nothing heard from it this block.
+        void silent (int num, juce::int64 clock)
+        {
+            if (const int k = sidechain.load(); k >= 0)
+                Sidechain::slot (k).write (nullptr, nullptr, num, clock, rate);
+        }
+
+    private:
+        std::unique_ptr<MasterFx> owned;               // message thread
+        std::atomic<MasterFx*> perform { nullptr };
+        std::atomic<int> duckMode { duckOff }, sidechain { -1 };
+        std::atomic<float> duckDepth { 0.5f };
+        double rate = 48000.0;
+        int block = 8192;
+    };
 }

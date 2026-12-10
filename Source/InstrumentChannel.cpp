@@ -13,6 +13,7 @@ void InstrumentChannel::prepare (double newSampleRate, int newBlockSize)
     blockSize = juce::jmax (32, newBlockSize);
     collector.reset (sampleRate);
     fx.prepare (sampleRate, blockSize);
+    perform.prepare (sampleRate, blockSize);
     gain.reset (sampleRate, 0.05);
     gain.setCurrentAndTargetValue (muted ? 0.0f : targetGain.load());
     midi.ensureSize (4096);
@@ -250,9 +251,11 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
                                  juce::AudioBuffer<float>* sendBus, bool silencedAfter)
 {
     const juce::SpinLock::ScopedTryLockType sl (pluginLock);
+    const auto clock = LoopPlayer::blockClock.load();
 
     if (! sl.isLocked() || plugin == nullptr)
     {
+        perform.silent (numSamples, clock);
         // Nothing to play: drop the queued notes so they don't all fire later.
         midi.clear();
         collector.removeNextBlockOfMessages (midi, juce::jmax (1, numSamples));
@@ -272,6 +275,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
     {
         if (! resting.exchange (true))
             fx.requestClear();
+        perform.silent (numSamples, clock);
         midi.clear();
         collector.removeNextBlockOfMessages (midi, juce::jmax (1, numSamples));
         midi.clear();
@@ -324,6 +328,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
 
         if (fx.isActive())
             fx.process (stereo, 0, n);
+        perform.process (stereo, n, clock + done);   // its own PERFORM, after its effects
 
         if (record && wet)
             addToRecording();
@@ -334,6 +339,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
             for (int ch = 0; ch < 2; ++ch)
                 stereo.setSample (ch, i, stereo.getSample (ch, i) * g);
         }
+        perform.duck (stereo, n, clock + done);
 
         // The meter shows what you hear: after the effects, fader and mute.
         peakL = juce::jmax (peakL.load(), stereo.getMagnitude (0, 0, n));

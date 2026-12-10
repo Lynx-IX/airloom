@@ -9,6 +9,7 @@ void InputChannel::prepare (double newSampleRate, int maxBlockSize)
     gain.reset (sampleRate, 0.05);
     gain.setCurrentAndTargetValue (muted ? 0.0f : targetGain.load());
     insert.prepare (sampleRate, maxBlockSize);
+    perform.prepare (sampleRate, scratch.getNumSamples());
 }
 
 void InputChannel::process (const juce::AudioBuffer<float>& in, int numInputs,
@@ -16,6 +17,7 @@ void InputChannel::process (const juce::AudioBuffer<float>& in, int numInputs,
                             juce::AudioBuffer<float>& recordBus, juce::AudioBuffer<float>* sendBus)
 {
     numSamples = juce::jmin (numSamples, scratch.getNumSamples(), in.getNumSamples());
+    const auto clock = LoopPlayer::blockClock.load();
 
     // A mono source feeds both sides; a stereo pair is its input and the next.
     const int leftIn = firstChannel;
@@ -63,6 +65,9 @@ void InputChannel::process (const juce::AudioBuffer<float>& in, int numInputs,
 
         if (fx.isActive())
             fx.process (scratch, 0, numSamples);
+
+        // Its own PERFORM, after its effects (so a loop recorded with effects has it too).
+        perform.process (scratch, numSamples, clock);
     }
 
     if (record && wet)
@@ -71,6 +76,7 @@ void InputChannel::process (const juce::AudioBuffer<float>& in, int numInputs,
     if (! hear)
     {
         gain.skip (numSamples);
+        perform.silent (numSamples, clock);
         return;
     }
 
@@ -80,6 +86,7 @@ void InputChannel::process (const juce::AudioBuffer<float>& in, int numInputs,
         for (int ch = 0; ch < 2; ++ch)
             scratch.setSample (ch, i, scratch.getSample (ch, i) * g);
     }
+    perform.duck (scratch, numSamples, clock);
 
     peakL = juce::jmax (peakL.load(), scratch.getMagnitude (0, 0, numSamples));
     peakR = juce::jmax (peakR.load(), scratch.getMagnitude (1, 0, numSamples));

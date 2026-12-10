@@ -507,9 +507,11 @@ starts off when Airloom opens. (For a click only you hear, use the headphones cu
 ## Perform: beat repeat, filter, wash and ducking
 
 **PERFORM** (beside FREEZE in the bottom bar; under the master fader in a narrow window) opens moves for playing live. **PERFORM on** at the top picks what the beat
-repeat, filter and wash act on: the whole mix (*Master*), one group, or one channel - beat-repeat only the drums,
-filter only the chords. Each keeps its own filter and wash while you move to another. A group's menu and a channel's
-card (*PERFORM on this channel...*) open the panel already on it. A Fire's PERFORM page and knobs act on whatever is
+repeat, filter and wash act on: the whole mix (*Master*), one group, one channel, or one input or instrument -
+beat-repeat only the drums, filter only the chords, wash just the flute. Each keeps its own filter and wash while you
+move to another. A group's, input's or instrument's menu (*PERFORM on ...*) and a channel's card (*PERFORM on this
+channel...*) open the panel already on it. On an input or instrument it comes after its own effects, so a loop recorded
+from it *with effects* has it in, and one recorded *dry* doesn't. A Fire's PERFORM page and knobs act on whatever is
 picked.
 
 - **Beat repeat:** hold **1/4**, **1/8**, **1/16** or **1/32** and the note-length under way right then repeats, in
@@ -519,10 +521,11 @@ picked.
 - **Wash:** reverb and a ping-pong echo (a dotted eighth) over everything, the dry sound stepping back as it comes up.
   Turned down, its tail rings out.
 - **Duck:** a group or channel dips and swells back up, the pump a kick sidechain gives - either **on every beat**, or
-  **to another group or channel** as it really plays (your drums group, or a kick loop): then it ducks only when that
+  **to another group, channel, input or instrument** as it really plays (your drums group, a kick loop, or a drum
+  machine coming into an input): then it ducks only when that
   one hits, follows off-beat kicks and fills, and stays still in a breakdown. It listens to the source's low end (the
   kick) and to how loud it has been lately, so a quiet kick ducks as far as a loud one. Turn groups on and off with the
-  buttons along the bottom (or *Duck* in a group's menu); for the group or channel picked in **PERFORM on**, *Its
+  buttons along the bottom (or *Duck* in a group's, input's or instrument's menu); for the group or channel picked in **PERFORM on**, *Its
   ducking* turns it on and picks what it ducks to. The **Duck** knob sets how far: on *Master*, for everything that
   hasn't got a depth of its own; on a group or channel, just for it. Up to eight groups or channels can be ducked to
   at once. Saved with the set.

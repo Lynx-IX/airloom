@@ -3,6 +3,8 @@
 #include <JuceHeader.h>
 #include "Effects.h"
 #include "PluginInsert.h"
+#include "Perform.h"
+#include "LoopPlayer.h"
 
 // A live input from the audio interface (mic or instrument): picks the input
 // channel(s), runs the effects, and adds the result to the output when
@@ -33,6 +35,7 @@ public:
     void setRecordWithFx (bool wet)   { recordWithFx = wet; }
 
     FxChain& getFx()                  { return fx; }
+    Perform::Strip& getPerform()      { return perform; }   // its own PERFORM and ducking
 
     // A hosted effect plug-in (e.g. pitch correction) that runs first, before the built-in
     // effects. Installs it (prepared here for the current device) and returns the old one.
@@ -51,6 +54,7 @@ private:
     double sampleRate = 48000.0;
 
     FxChain fx;
+    Perform::Strip perform;
     juce::AudioBuffer<float> scratch;     // audio thread only
     juce::SmoothedValue<float> gain;
     std::atomic<float> targetGain { 1.0f };

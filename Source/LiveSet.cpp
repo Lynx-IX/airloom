@@ -535,6 +535,13 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         ie->setAttribute ("mute", in.muted);
         ie->setAttribute ("monitor", in.monitor);
         ie->setAttribute ("recordWithFx", in.recordWithFx);
+        ie->setAttribute ("uid", in.uid);
+        if (in.duck)
+            ie->setAttribute ("duck", true);
+        if (in.duckTo.isNotEmpty())
+            ie->setAttribute ("duckTo", in.duckTo);
+        if (in.duckDepth >= 0.0)
+            ie->setAttribute ("duckDepth", in.duckDepth);
         in.fx.addToXml (*ie);
 
         if (in.insertXml.isNotEmpty())
@@ -558,6 +565,13 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         e->setAttribute ("mute", inst.muted);
         e->setAttribute ("solo", inst.soloed);
         e->setAttribute ("recordWithFx", inst.recordWithFx);
+        e->setAttribute ("uid", inst.uid);
+        if (inst.duck)
+            e->setAttribute ("duck", true);
+        if (inst.duckTo.isNotEmpty())
+            e->setAttribute ("duckTo", inst.duckTo);
+        if (inst.duckDepth >= 0.0)
+            e->setAttribute ("duckDepth", inst.duckDepth);
         e->setAttribute ("midiSource", inst.midiSource);
         e->setAttribute ("midiSourceId", inst.midiSourceId);
         e->setAttribute ("anyKey", inst.anyKey);
@@ -804,6 +818,10 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         in.muted = ie->getBoolAttribute ("mute", in.muted);
         in.monitor = ie->getBoolAttribute ("monitor", in.monitor);
         in.recordWithFx = ie->getBoolAttribute ("recordWithFx", in.recordWithFx);
+        in.uid = ie->getStringAttribute ("uid", in.uid);
+        in.duck = ie->getBoolAttribute ("duck");
+        in.duckTo = ie->getStringAttribute ("duckTo");
+        in.duckDepth = ie->getDoubleAttribute ("duckDepth", -1.0);
         in.fx = FxSettings::fromXml (ie->getChildByName ("Fx"), in.fx);
 
         if (auto* pe = ie->getChildByName ("Insert"))
@@ -826,6 +844,10 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         inst.label = e->getStringAttribute ("label");
         inst.group = e->getStringAttribute ("group");
         inst.order = e->getIntAttribute ("order");
+        inst.uid = e->getStringAttribute ("uid", inst.uid);
+        inst.duck = e->getBoolAttribute ("duck");
+        inst.duckTo = e->getStringAttribute ("duckTo");
+        inst.duckDepth = e->getDoubleAttribute ("duckDepth", -1.0);
         inst.faderDb = e->getDoubleAttribute ("fader");
         inst.muted = e->getBoolAttribute ("mute");
         inst.soloed = e->getBoolAttribute ("solo");

@@ -3359,6 +3359,7 @@ namespace FxSelfTest
         }
 
         // ---- Ducking to what really plays, and PERFORM on one group or channel ----
+        [&]   // its own stack frame: the engines here are big, and this function is long
         {
             constexpr double sr = 48000.0;
             constexpr int block = 512;
@@ -3545,7 +3546,118 @@ namespace FxSelfTest
             check (beforeSwitch > 0.15f && newAtGrid && oldAfter < 1.0e-4f,
                    "Switching: the old loop plays up to the grid point, the new one comes straight in on it, and the old one is gone");
             LoopPlayer::blockClock = 0;
-        }
+        }();
+
+        // ---- PERFORM and ducking on one input (instruments use the same Perform::Strip) ----
+        [&]   // its own stack frame, like the one above
+        {
+            constexpr double sr = 48000.0;
+            constexpr int block = 512;
+            auto& grid = Perform::grid();
+            grid.anchor = 0;
+            grid.samplesPerBeat = 24000.0;
+            grid.sampleRate = sr;
+            const float steady = 0.25f * 0.7071f;
+
+            // Feeds 'input' a 1 kHz tone (or a kick at each beat) on interface input 1, block by block from 'from'.
+            juce::AudioBuffer<float> in (2, block), out (2, block), rec (2, block), send (2, block);
+            auto run = [&] (InputChannel& input, juce::int64 from, juce::int64 to, bool kick, const std::function<void (juce::int64)>& after)
+            {
+                for (juce::int64 t = from; t < to; t += block)
+                {
+                    LoopPlayer::blockClock = t;
+                    for (int i = 0; i < block; ++i)
+                    {
+                        const auto at = t + i;
+                        const auto into = (int) (at % 24000);
+                        in.setSample (0, i, kick ? (into < 4800 ? 0.8f * std::exp (-(float) into / 1500.0f)
+                                                                    * std::sin ((float) into * juce::MathConstants<float>::twoPi * 60.0f / (float) sr) : 0.0f)
+                                                 : 0.25f * std::sin ((float) at * juce::MathConstants<float>::twoPi / 48.0f));
+                    }
+                    in.clear (1, 0, block);
+                    out.clear(); rec.clear(); send.clear();
+                    input.process (in, 1, out, 0, block, rec, &send);
+                    if (after)
+                        after (t);
+                }
+            };
+
+            // Ducking on the beat: the mic dips on each beat and is back between.
+            InputChannel mic;
+            mic.prepare (sr, block);
+            mic.setMonitor (true);
+            mic.getPerform().setDuck (Perform::duckBeat, 1.0f);
+            float onBeat = 1.0f, between = 0.0f;
+            run (mic, 0, 48000, false, [&] (juce::int64 t)
+            {
+                if (t >= 24000 && t < 24000 + 1024)   onBeat = juce::jmin (onBeat, out.getRMSLevel (0, 0, block));
+                if (t >= 38000 && t < 44000)          between = juce::jmax (between, out.getRMSLevel (0, 0, block));
+            });
+            check (onBeat < steady * 0.4f && between > steady * 0.9f,
+                   "An input ducks on the beat by itself (" + juce::String (juce::Decibels::gainToDecibels (onBeat / steady), 1) + " dB on the beat)");
+
+            // An input as the duck source: a loop ducks to the kick coming in live.
+            InputChannel drums;
+            drums.prepare (sr, block);
+            drums.setMonitor (true);
+            drums.getPerform().setSidechain (3);
+            auto pad = std::make_shared<LoopClip>();
+            pad->sampleRate = sr;
+            pad->data.setSize (2, 4800);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 4800; ++i)
+                    pad->data.setSample (ch, i, 0.25f * std::sin ((float) i * juce::MathConstants<float>::twoPi / 48.0f));
+            LoopChannel chords;
+            chords.prepare (sr, block);
+            chords.setDuck (3, 0.8f);
+            chords.startLoop (1, pad, 0.0, 1.0f, 0);
+            juce::AudioBuffer<float> chordOut (2, block);
+            float onKick = 1.0f, offKick = 0.0f;
+            run (drums, 0, 96000, true, [&] (juce::int64 t)
+            {
+                chordOut.clear();
+                chords.process (chordOut, 0, block);   // after the live strips, as the app does
+                if (t < 48000)
+                    return;
+                const auto into = t % 24000;
+                if (into >= 512 && into < 2048)       onKick = juce::jmin (onKick, chordOut.getRMSLevel (0, 0, block));
+                if (into >= 14000 && into < 22000)    offKick = juce::jmax (offKick, chordOut.getRMSLevel (0, 0, block));
+            });
+            check (onKick < steady * 0.45f && offKick > steady * 0.9f,
+                   "A loop ducks to a live input's kick (" + juce::String (juce::Decibels::gainToDecibels (onKick / steady), 1) + " dB on the kick)");
+            drums.getPerform().setSidechain (-1);
+
+            // PERFORM's filter on one input, closed: its 1 kHz is muffled.
+            InputChannel flute;
+            flute.prepare (sr, block);
+            flute.setMonitor (true);
+            flute.getPerform().setPerform (-1, -1.0f, 0.0f);
+            float muffled = 0.0f;
+            run (flute, 0, 48000, false, [&] (juce::int64) { muffled = out.getRMSLevel (0, 0, block); });
+            flute.getPerform().setPerform (-1, 0.0f, 0.0f);
+            float open = 0.0f;
+            run (flute, 48000, 96000, false, [&] (juce::int64) { open = out.getRMSLevel (0, 0, block); });
+            check (muffled < steady * 0.2f && open > steady * 0.95f,
+                   "PERFORM's filter on one input muffles it, and opening it brings it back");
+            LoopPlayer::blockClock = 0;
+
+            // An input's and an instrument's ducking come back with the set, by uid.
+            auto set = LiveSet::makeDefault();
+            set.inputs[0].duck = true;
+            set.inputs[0].duckTo = "grp." + set.rows[0].uid;
+            set.inputs[0].duckDepth = 0.7;
+            LiveSet::Instrument keys;
+            keys.duck = true;
+            set.instruments.push_back (keys);
+            LiveSet back;
+            back.loadFromXml (*set.toXml ({}), {});
+            check (back.inputs[0].uid == set.inputs[0].uid && back.inputs[0].duck && back.inputs[0].duckTo == set.inputs[0].duckTo
+                       && std::abs (back.inputs[0].duckDepth - 0.7) < 1.0e-9 && back.instruments.size() == 1
+                       && back.instruments[0].uid == keys.uid && back.instruments[0].duck && back.instruments[0].duckTo.isEmpty(),
+                   "An input's and an instrument's ducking are saved with the set");
+            check (MidiMap::isSetTarget ("input." + set.inputs[0].uid + ".duck") && MidiMap::isSetTarget ("perf.filter@instrument." + keys.uid),
+                   "MIDI for an input's or instrument's ducking and PERFORM travels with the set");
+        }();
 
         // ---- The click in the main mix: on the beats, beat 1 louder, silent when off ----
         {

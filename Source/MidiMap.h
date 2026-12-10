@@ -36,6 +36,7 @@ public:
         return target.startsWith ("ch.") || target.startsWith ("grp.")
             || target.startsWith ("fx.ch.") || target.startsWith ("fx.grp.") || target.startsWith ("fx.space.")
             || (target.startsWith ("scene.") && target != "scene.next" && target != "scene.prev")
+            || target.startsWith ("input.") || target.startsWith ("instrument.")   // a strip's ducking
             || target.contains ("@");   // PERFORM on one of its groups or channels
     }
 

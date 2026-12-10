@@ -3,6 +3,8 @@
 #include <JuceHeader.h>
 #include "Effects.h"
 #include "MidiMap.h"
+#include "Perform.h"
+#include "LoopPlayer.h"
 
 // How the Akai Fire's 4x16 pads map to notes: a scale laid out left to right,
 // each row up starting a few scale steps higher (like an in-key Push layout).
@@ -255,6 +257,7 @@ public:
     }
     void setLayout (const PadLayout& newLayout);
     FxChain& getFx()                  { return fx; }
+    Perform::Strip& getPerform()      { return perform; }   // its own PERFORM and ducking
     // How many blocks the instrument plug-in itself had silenced as runaways since last asked.
     int takePluginCaught()            { return pluginCaught.exchange (0); }
 
@@ -328,6 +331,7 @@ private:
     KeyboardNotes keyboardNotes;                         // keyboards' notes, kept in key or not (under keyboardLock)
 
     FxChain fx;
+    Perform::Strip perform;
     juce::SmoothedValue<float> gain;
     std::atomic<float> targetGain { 1.0f };
     std::atomic<bool> muted { false }, armed { false }, recordWithFx { true };
