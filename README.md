@@ -88,7 +88,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   edge to go back to automatic. The **<** button folds the
   samples list into a thin strip to give the groups more room (click the strip to open it again).
 - Each group is a layer, with its own volume fader, meter and mute on the left. A new set starts with a
-  **Samples** group and a **Live Loops** group (where loops recorded with no key land). Right-click a group's name to rename it, recolour it, remove it, or add a channel.
+  **Samples** group and a **Live Loops** group (where loops recorded with no key land). Right-click a group's name for its card: rename it, recolour it, remove it, or add a channel.
   **GROUP** (in the header) adds one (up to 8).
 - **Collapse a group** with the arrow by its name (or *Collapse* in its name menu; *Collapse all groups* /
   *Expand all groups* do every group). A collapsed group is a short bar: its name, MUTE and FX, and a tile per
@@ -102,6 +102,12 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   and key, Make something new (Chop to pads, Auto-chop, Overdub) and Channel (move, clear, remove). Buttons that are lit
   show how it's set, and the card stays open, so you can make several changes in a row; Esc or a click outside closes
   it. **Everything as a menu...** on the card shows the same options as one menu.
+- **Groups, inputs and instruments** have cards too: right-click a group's, input's or instrument's name. A loop group's
+  card has *Group* (rename, colour, plug-in effect, collapse, remove), *Channels* (add, Switch, Choke, Assign to pads)
+  and *PERFORM* (Duck, PERFORM on it). An input's has where it comes in, its plug-in effect, how its loops record and
+  PERFORM; an instrument's has the plug-in, where its notes come from, the sustain pedal, its key, recording and
+  PERFORM. Wherever this manual says a group's, input's or instrument's *menu*, it's on its card, and under
+  **Everything as a menu...**.
 - **Drag a channel** (by its name or background) to reorder it within its group or move it to another group; a line in
   the group's colour shows where it will land. A playing loop keeps playing when reordered; moved to another group, it
   fades out and back in there.

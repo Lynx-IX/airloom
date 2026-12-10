@@ -2381,6 +2381,28 @@ void MainComponent::openFromCommandLine (const juce::String& commandLine)
                         out.truncate();
                         juce::PNGImageFormat().writeImageToStream (image, out);
                     }
+                    // The group, input and instrument cards.
+                    auto snapCard = [&] (std::function<MenuCard::Built()> build, std::vector<MenuCard::Tile> tiles,
+                                         juce::Colour colour, const char* kind, const char* name)
+                    {
+                        MenuCard card (std::move (build), std::move (tiles), {}, colour, kind);
+                        auto image = card.createComponentSnapshot (card.getLocalBounds());
+                        juce::FileOutputStream out (AppFolder::overridden().getChildFile (name));
+                        out.setPosition (0);
+                        out.truncate();
+                        juce::PNGImageFormat().writeImageToStream (image, out);
+                    };
+                    snapCard ([self] { return self->rowMenu (0); }, rowCardLayout(),
+                              Theme::rowColour (self->liveSet.rows.front().colour), "GROUP", "card-group.png");
+                    if (! self->liveSet.liveGroups.empty())
+                        snapCard ([self] { return self->liveGroupMenu (0); }, liveGroupCardLayout(),
+                                  self->liveGroupColour (self->liveSet.liveGroups.front().uid), "GROUP", "card-livegroup.png");
+                    if (! self->liveSet.inputs.empty() && ! self->inputsView.inputStrips.isEmpty())
+                        snapCard ([self] { return self->inputMenu (0); }, inputCardLayout(),
+                                  self->liveGroupColour (self->liveSet.inputs.front().group), "INPUT", "card-input.png");
+                    if (! self->liveSet.instruments.empty() && ! self->inputsView.instrumentStrips.isEmpty())
+                        snapCard ([self] { return self->instrumentMenu (0); }, instrumentCardLayout(),
+                                  self->liveGroupColour (self->liveSet.instruments.front().group), "INSTRUMENT", "card-instrument.png");
                     self->showChannelPanel (0, n);
                 }
             });
@@ -4224,6 +4246,138 @@ void MainComponent::moveStripToGroup (bool instrument, int i, const juce::String
         moveLiveStrip (instrument, i, g, std::numeric_limits<int>::max() / 2);
 }
 
+// ---- Group, input and instrument cards: their right-click menus laid out as cards (MenuCard) ----
+
+void MainComponent::showMenuCard (std::function<MenuCard::Built()> build, std::vector<MenuCard::Tile> tiles,
+                                  std::set<int> closing, juce::Colour colour, const juce::String& kind, juce::Component* from)
+{
+    if (from == nullptr)
+        return;
+    auto card = std::make_unique<MenuCard> (std::move (build), std::move (tiles), std::move (closing), colour, kind);
+    juce::CallOutBox::launchAsynchronously (std::move (card), from->getScreenBounds(), nullptr);
+}
+
+std::vector<MenuCard::Tile> MainComponent::rowCardLayout()
+{
+    using T = MenuCard::Tile;
+    return {
+        T { "Group", { { {}, { { 1, {}, "Rename..." }, { 0, "Colour" }, { 7 } } },
+                       { {}, { { 8 }, { 9, {}, "Collapse all" }, { 10, {}, "Expand all" } } },
+                       { {}, { { 6, {}, "Remove group", true } } } } },
+        T { "Channels", { { {}, { { 2 }, { 3 } } },
+                          { "Switch: one loop at a time, straight in on the beat or bar", { { 23, {}, "Switch" } } },
+                          { "One-shots cut each other off (like a drum machine)", { { 20, {}, "Choke" } } },
+                          { {}, { { 21 } } } } },
+        T { "PERFORM", { { "Dips in time, on the beat or to another part", { { 0, "Duck (PERFORM)" } } },
+                         { "Its own beat repeat, filter and wash", { { duckMenuPerform, {}, "PERFORM on this group..." } } } } },
+    };
+}
+
+void MainComponent::showRowMenu (int row)
+{
+    if (! juce::isPositiveAndBelow (row, (int) liveSet.rows.size()) || row >= rowViews.size())
+        return;
+    const auto uid = liveSet.rows[(size_t) row].uid;
+    showMenuCard ([this, uid]() -> MenuCard::Built
+                  {
+                      for (int i = 0; i < (int) liveSet.rows.size(); ++i)
+                          if (liveSet.rows[(size_t) i].uid == uid)
+                              return rowMenu (i);
+                      return {};
+                  },
+                  rowCardLayout(), { 1, 6, 7, 21, duckMenuPerform }, Theme::rowColour (liveSet.rows[(size_t) row].colour),
+                  "GROUP", rowViews[row]);
+}
+
+std::vector<MenuCard::Tile> MainComponent::liveGroupCardLayout()
+{
+    using T = MenuCard::Tile;
+    return {
+        T { "Group", { { {}, { { 1, {}, "Rename..." }, { 0, "Colour" } } },
+                       { {}, { { 8 }, { 9, {}, "Collapse all" }, { 10, {}, "Expand all" } } },
+                       { {}, { { 6, {}, "Remove group", true } } } } },
+        T { "Strips", { { {}, { { 2 } } } } },
+        T { "PERFORM", { { "Dips in time, on the beat or to another part", { { 0, "Duck (PERFORM)" } } },
+                         { "Its own beat repeat, filter and wash", { { duckMenuPerform, {}, "PERFORM on this group..." } } } } },
+    };
+}
+
+void MainComponent::showLiveGroupMenu (int g)
+{
+    if (! juce::isPositiveAndBelow (g, (int) liveSet.liveGroups.size()) || g >= liveGroupViews.size())
+        return;
+    const auto uid = liveSet.liveGroups[(size_t) g].uid;
+    showMenuCard ([this, uid]() -> MenuCard::Built
+                  {
+                      for (int i = 0; i < (int) liveSet.liveGroups.size(); ++i)
+                          if (liveSet.liveGroups[(size_t) i].uid == uid)
+                              return liveGroupMenu (i);
+                      return {};
+                  },
+                  liveGroupCardLayout(), { 1, 2, 6, duckMenuPerform }, liveGroupColour (uid), "GROUP", liveGroupViews[g]);
+}
+
+std::vector<MenuCard::Tile> MainComponent::inputCardLayout()
+{
+    using T = MenuCard::Tile;
+    return {
+        T { "Input", { { {}, { { 1, {}, "Rename..." } } },
+                       { "Comes in on", { { 0, "Mono input" }, { 0, "Stereo pair" } } },
+                       { {}, { { 0, "Move to group" } } },
+                       { {}, { { 40, {}, "Remove input", true } } } } },
+        T { "Effects and recording", { { {}, { { 0, "Plug-in effect" }, { 30 }, { 31 }, { 32 } } },
+                                       { "Record loops", { { 20, {}, "With effects" }, { 21, {}, "Dry (change effects later)" } } } } },
+        T { "PERFORM", { { "Dips in time, on the beat or to another part", { { 0, "Duck (PERFORM)" } } },
+                         { "Its own beat repeat, filter and wash", { { duckMenuPerform, {}, "PERFORM on this input..." } } } } },
+    };
+}
+
+void MainComponent::showInputMenu (int i)
+{
+    if (! juce::isPositiveAndBelow (i, (int) liveSet.inputs.size()) || i >= inputsView.inputStrips.size())
+        return;
+    const auto uid = liveSet.inputs[(size_t) i].uid;
+    showMenuCard ([this, uid]() -> MenuCard::Built
+                  {
+                      const int n = inputIndexOf (uid);
+                      return n >= 0 && n < inputsView.inputStrips.size() ? inputMenu (n) : MenuCard::Built {};
+                  },
+                  inputCardLayout(), { 1, 30, 32, 40, duckMenuPerform }, liveGroupColour (liveSet.inputs[(size_t) i].group),
+                  "INPUT", inputsView.inputStrips[i]);
+}
+
+std::vector<MenuCard::Tile> MainComponent::instrumentCardLayout()
+{
+    using T = MenuCard::Tile;
+    return {
+        T { "Instrument", { { {}, { { 1 }, { 3, {}, "Rename..." }, { 4 } } },
+                            { {}, { { 0, "Change instrument" }, { 2 } } },
+                            { {}, { { 0, "Move to group" } } },
+                            { {}, { { 40, {}, "Remove instrument", true } } } } },
+        T { "Playing", { { "Where its notes come from", { { 0, "Play from" } } },
+                         { {}, { { 0, "Sustain pedal" }, { 55 } } },
+                         { "Names its loops; lays out a Fire's pads", { { 0, "Key:" } } } } },
+        T { "Recording and PERFORM", { { "Record loops", { { 30, {}, "With effects" }, { 31, {}, "Dry (change effects later)" } } },
+                                       { "Dips in time, on the beat or to another part", { { 0, "Duck (PERFORM)" } } },
+                                       { "Its own beat repeat, filter and wash", { { duckMenuPerform, {}, "PERFORM on this instrument..." } } } } },
+    };
+}
+
+void MainComponent::showInstrumentMenu (int i)
+{
+    if (! juce::isPositiveAndBelow (i, (int) liveSet.instruments.size()) || i >= inputsView.instrumentStrips.size())
+        return;
+    const auto uid = liveSet.instruments[(size_t) i].uid;
+    showMenuCard ([this, uid]() -> MenuCard::Built
+                  {
+                      const int n = instrumentIndexOf (uid);
+                      return n >= 0 && n < inputsView.instrumentStrips.size() && instrumentEngines[(size_t) n] != nullptr
+                                 ? instrumentMenu (n) : MenuCard::Built {};
+                  },
+                  instrumentCardLayout(), { 1, 2, 3, 40, duckMenuPerform }, liveGroupColour (liveSet.instruments[(size_t) i].group),
+                  "INSTRUMENT", inputsView.instrumentStrips[i]);
+}
+
 void MainComponent::addMoveToGroupMenu (juce::PopupMenu& m, const juce::String& currentUid)
 {
     juce::PopupMenu groups;
@@ -4233,10 +4387,10 @@ void MainComponent::addMoveToGroupMenu (juce::PopupMenu& m, const juce::String& 
     m.addSeparator();
 }
 
-void MainComponent::showLiveGroupMenu (int g)
+MenuCard::Built MainComponent::liveGroupMenu (int g)
 {
     if (! juce::isPositiveAndBelow (g, (int) liveSet.liveGroups.size()) || g >= liveGroupViews.size())
-        return;
+        return {};
 
     const auto& lg = liveSet.liveGroups[(size_t) g];
 
@@ -4258,7 +4412,7 @@ void MainComponent::showLiveGroupMenu (int g)
     m.addSeparator();
     m.addItem (6, "Remove group");
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (liveGroupViews[g]), [this, g, duckSourceList] (int choice)
+    return { m, [this, g, duckSourceList] (int choice)
     {
         if (g >= (int) liveSet.liveGroups.size())
             return;
@@ -4304,7 +4458,7 @@ void MainComponent::showLiveGroupMenu (int g)
                 askChoice ("Remove group", "Remove " + group.name + "? Its strips move to another group of the same kind.",
                            { "Remove", "Cancel" }, [this, g] (int c) { if (c == 1) removeLiveGroup (g); });
         }
-    });
+    } };
 }
 
 void MainComponent::addRow (std::function<void (int)> then)
@@ -4365,7 +4519,7 @@ void MainComponent::setAllCollapsed (bool collapse)
     saveSession();
 }
 
-void MainComponent::showRowMenu (int row)
+MenuCard::Built MainComponent::rowMenu (int row)
 {
     const auto& r = liveSet.rows[(size_t) row];
 
@@ -4393,7 +4547,7 @@ void MainComponent::showRowMenu (int row)
     m.addSeparator();
     m.addItem (6, "Remove group");
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (rowViews[row]), [this, row, duckSourceList] (int choice)
+    return { m, [this, row, duckSourceList] (int choice)
     {
         if (row >= (int) liveSet.rows.size())
             return;
@@ -4457,7 +4611,7 @@ void MainComponent::showRowMenu (int row)
                 askChoice ("Remove group", "Remove " + rw.name + " and its channels? The samples stay in the Samples list.",
                            { "Remove", "Cancel" }, [this, row] (int c) { if (c == 1) removeRow (row); });
         }
-    });
+    } };
 }
 
 void MainComponent::removeRow (int row)
@@ -5309,7 +5463,7 @@ void MainComponent::removeInput (int i)
     saveSession();
 }
 
-void MainComponent::showInputMenu (int i)
+MenuCard::Built MainComponent::inputMenu (int i)
 {
     const auto& in = liveSet.inputs[(size_t) i];
 
@@ -5364,8 +5518,7 @@ void MainComponent::showInputMenu (int i)
     addMoveToGroupMenu (m, in.group);
     m.addItem (40, "Remove input", liveSet.inputs.size() > 1);
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.inputStrips[i]),
-                     [this, i, effects, performId, duckSourceList] (int r)
+    return { m, [this, i, effects, performId, duckSourceList] (int r)
     {
         if (r == 0)
             return;
@@ -5413,7 +5566,7 @@ void MainComponent::showInputMenu (int i)
             applyInput (i);
             saveSession();
         }
-    });
+    } };
 }
 
 //==============================================================================
@@ -5800,7 +5953,7 @@ void MainComponent::removeInstrument (int i)
     saveSession();
 }
 
-void MainComponent::showInstrumentMenu (int i)
+MenuCard::Built MainComponent::instrumentMenu (int i)
 {
     const auto& inst = liveSet.instruments[(size_t) i];
     auto* plugin = instrumentEngines[(size_t) i]->getPlugin();
@@ -5924,8 +6077,7 @@ void MainComponent::showInstrumentMenu (int i)
     addMoveToGroupMenu (m, inst.group);
     m.addItem (40, "Remove instrument");
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (inputsView.instrumentStrips[i]),
-                     [this, i, types, devices, pedalDevices, pedalNames, pedalTargets, performId, duckSourceList] (int r)
+    return { m, [this, i, types, devices, pedalDevices, pedalNames, pedalTargets, performId, duckSourceList] (int r)
     {
         if (i >= (int) liveSet.instruments.size() || r == 0)
             return;
@@ -6022,7 +6174,7 @@ void MainComponent::showInstrumentMenu (int i)
 
         applyInstrument (i);
         saveSession();
-    });
+    } };
 }
 
 void MainComponent::showFreeInstruments (bool installAll)

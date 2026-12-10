@@ -14,6 +14,7 @@
 #include "ChannelStrip.h"
 #include "FxPanel.h"
 #include "ChannelPanel.h"
+#include "MenuCard.h"
 #include "Perform.h"
 #include "PerformPanel.h"
 #include "InputChannel.h"
@@ -277,7 +278,9 @@ private:
     void applyLiveRouting();
     int liveGroupIndex (const juce::String& uid) const;
     int liveGroupSize (int g) const;
-    void showLiveGroupMenu (int g);
+    void showLiveGroupMenu (int g);   // its card
+    MenuCard::Built liveGroupMenu (int g);
+    static std::vector<MenuCard::Tile> liveGroupCardLayout();
     void showAddGroupMenu();
     void addLiveGroup (bool instruments);
     void removeLiveGroup (int g);
@@ -300,7 +303,11 @@ private:
     void layoutRows();
     void updateRowViews();
     void addRow (std::function<void (int)> then = {});
-    void showRowMenu (int row);
+    void showRowMenu (int row);   // its card
+    MenuCard::Built rowMenu (int row);
+    static std::vector<MenuCard::Tile> rowCardLayout();
+    void showMenuCard (std::function<MenuCard::Built()> build, std::vector<MenuCard::Tile> tiles, std::set<int> closing,
+                       juce::Colour colour, const juce::String& kind, juce::Component* from);
     void setTheme (int index);
     void shiftFireOctave (const juce::String& fireName, int direction);
     void nudgeFireVolume (const juce::String& fireName, int steps);
@@ -355,7 +362,9 @@ private:
     void openAllInputChannels();
     juce::String inputsOpenedFor;   // the device openAllInputChannels() last tried
     void applyInput (int input);
-    void showInputMenu (int input);
+    void showInputMenu (int input);   // its card
+    MenuCard::Built inputMenu (int input);
+    static std::vector<MenuCard::Tile> inputCardLayout();
     void loadInputPlugin (int input, const juce::PluginDescription& description, const juce::String& state);
     void removeInputPlugin (int input);
     void openInputPluginEditor (int input);
@@ -388,7 +397,9 @@ private:
     void setupInstrumentStrip (int index, SourceStrip& strip);
     void addInstrument (const juce::String& groupUid = {}, juce::Component* menuTarget = nullptr);
     void removeInstrument (int index);
-    void showInstrumentMenu (int index);
+    void showInstrumentMenu (int index);   // its card
+    MenuCard::Built instrumentMenu (int index);
+    static std::vector<MenuCard::Tile> instrumentCardLayout();
     void loadInstrumentPlugin (int index, const juce::PluginDescription& description, const juce::String& state);
     void openEditor (int index);
     void closeEditor (int index);

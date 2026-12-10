@@ -37,6 +37,7 @@
 #include "MemoryBudget.h"
 #include "SavedAudio.h"
 #include "PluginGuard.h"
+#include "MenuCard.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -3547,6 +3548,39 @@ namespace FxSelfTest
                    "Switching: the old loop plays up to the grid point, the new one comes straight in on it, and the old one is gone");
             LoopPlayer::blockClock = 0;
         }();
+
+        // ---- A card made from a menu shows every setting in it, ticked as in the menu ----
+        {
+            bool loud = true;
+            int chosen = 0;
+            auto build = [&]() -> MenuCard::Built
+            {
+                juce::PopupMenu m, colours;
+                m.addSectionHeader ("Drums");
+                m.addItem (1, "Rename...");
+                m.addItem (2, "Loud", true, loud);
+                colours.addItem (50, "Red");
+                m.addSubMenu ("Colour", colours);
+                m.addItem (3, "Something new");   // not in the layout
+                return { m, [&] (int id) { chosen = id; if (id == 2) loud = ! loud; } };
+            };
+            MenuCard card (build, { { "Group", { { {}, { { 1 }, { 2, {}, "Loud!" }, { 0, "Colour" } } } } } }, {}, Theme::accent, "GROUP");
+            std::map<juce::String, juce::TextButton*> shown;
+            for (auto* c : card.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c))
+                    shown[b->getButtonText()] = b;
+            check (shown.count ("Rename...") && shown.count ("Loud!") && shown["Loud!"]->getToggleState()
+                       && shown["Loud!"]->getTooltip() == "Loud" && shown.count ("Colour...") && shown.count ("Something new")
+                       && shown.count ("Everything as a menu..."),
+                   "A group card shows its menu's settings as buttons, ticked ones lit, and nothing in the menu is left out");
+            loud = false;
+            card.refresh();
+            bool lit = true;
+            for (auto* c : card.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "Loud!")
+                    lit = b->getToggleState();
+            check (! lit, "A card follows a setting changed elsewhere");
+        }
 
         // ---- PERFORM and ducking on one input (instruments use the same Perform::Strip) ----
         [&]   // its own stack frame, like the one above
