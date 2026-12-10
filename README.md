@@ -301,7 +301,8 @@ window is open, with no scanning. Airloom doesn't include or change any of them;
 The bottom bar has **STOP ALL** on the left, then three labelled sections: **PLAY** (FREEZE, PERFORM, the fade time
 and *Loops in*), **RECORD** (REC, DUB, UNDO, loop length, 1ST NOTE and the looper's status) and **TEMPO** (the beat
 lights, BPM, SYNC, CLICK and TAP). In a narrower window they tighten up: the fade time reads "8 s fade", PERFORM moves
-under the master fader, and the looper's status moves to the line above the bar.
+under the master fader, and the looper's status moves to the line above the bar. In a window under about 1220 px wide,
+RECORD gets a row of its own under PLAY and TEMPO, with full-size buttons and its status line back.
 
 1. **ARM** the input(s) you want to record (or press a MIDI button assigned to ARM).
 2. Press **REC** and play. The status shows the time.

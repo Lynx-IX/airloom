@@ -27,6 +27,7 @@
 #include "Help.h"
 #include "SettingsPanel.h"
 #include "LooperBar.h"
+#include "BottomBarLayout.h"
 #include "InstrumentChannel.h"
 #include "LiveSet.h"
 #include "LoopChannel.h"
@@ -749,6 +750,7 @@ private:
     juce::TextButton setButton { "Set" }, settingsButton { "Settings" }, helpButton { "?" };
     void showHelpMenu();   // the manual, the welcome screen, a note to the developer, free instruments
     bool performInBottomBar = true;   // PERFORM beside FREEZE; under the master fader in a narrow window
+    bool bottomBarTwoRows = false;    // a narrow window: RECORD on its own row under PLAY and TEMPO
     juce::Slider fadeTimeSlider;
     juce::Label fadeTimeLabel { {}, "Fade time" };
     RightClickable<juce::Slider> bpmSlider;

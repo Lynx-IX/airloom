@@ -10726,83 +10726,34 @@ void MainComponent::resized()
     headerArea.removeFromRight (12);
     area.removeFromTop (12);
 
-    // Bottom bar: STOP ALL, then three labelled clusters - PLAY (freeze, perform, fade time, when
-    // loops come in), RECORD (the looper) and TEMPO. The clusters' frames and names are painted.
-    auto bottom = area.removeFromBottom (60);
+    // Bottom bar: STOP ALL, then the PLAY, RECORD and TEMPO clusters (see BottomBarLayout.h);
+    // in a narrow window RECORD takes a second row. The clusters' frames and names are painted.
+    const auto bar = BottomBarLayout::forBar (area.removeFromBottom (BottomBarLayout::heightFor (area.getWidth())));
+    bottomBarTwoRows = bar.twoRows;
+    performInBottomBar = bar.performShown;
+    clusterAreas = bar.clusters;
 
-    // Full size if it all fits; then tighter; then PERFORM moves under the master fader; then
-    // tightest (the "BPM" and "Fade" labels go, the fade time says it instead).
-    struct Sizes { int tightness, pad, gap, clusterGap, stop, freeze, perform, fadeLabel, fadeSlider, fadeText,
-                   loopsIn, beats, bpmLabel, bpm, sync, click, tap; };
-    static constexpr Sizes full    { 0, 8, 8, 14, 130, 104, 104, 72, 150, 60, 130, 110, 40, 104, 62, 68, 62 },
-                           tighter { 1, 8, 6, 10, 100, 84, 90, 40, 124, 48, 120, 92, 0, 84, 56, 60, 54 },
-                           tightest { 2, 6, 4, 6, 88, 74, 90, 0, 136, 74, 108, 76, 0, 80, 54, 58, 52 };
-    auto playWidthOf = [] (const Sizes& z, bool withPerform)
-    {
-        return z.pad * 2 + z.freeze + z.gap + (withPerform ? z.perform + z.gap : 0) + z.fadeLabel + z.fadeSlider + z.gap + z.loopsIn;
-    };
-    auto tempoWidthOf = [] (const Sizes& z)
-    {
-        return z.pad * 2 + z.beats + z.gap + z.bpmLabel + z.bpm + z.gap + z.sync + z.gap + z.click + z.gap + z.tap;
-    };
-    auto needs = [&] (const Sizes& z, bool withPerform)
-    {
-        return z.stop + z.clusterGap * 3 + playWidthOf (z, withPerform) + z.pad * 2 + LooperBar::buttonsWidthFor (z.tightness) + tempoWidthOf (z);
-    };
-    const int width = bottom.getWidth();
-    const Sizes& z = needs (full, true) <= width ? full : needs (tighter, false) <= width ? tighter : tightest;
-    performInBottomBar = needs (z, true) <= width;
+    looperBar.setTightness (bar.looperTightness);
+    fadeTimeLabel.setText (bar.tightness == 0 ? "Fade time" : "Fade", juce::dontSendNotification);
+    fadeTimeLabel.setVisible (bar.fadeLabelShown);
+    fadeTimeSlider.setTextValueSuffix (bar.fadeLabelShown ? " s" : " s fade");
+    fadeTimeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, bar.fadeTextWidth, 24);
 
-    looperBar.setTightness (z.tightness);
-    fadeTimeLabel.setText (z.tightness == 0 ? "Fade time" : "Fade", juce::dontSendNotification);
-    fadeTimeLabel.setVisible (z.fadeLabel > 0);
-    fadeTimeSlider.setTextValueSuffix (z.fadeLabel > 0 ? " s" : " s fade");
-    fadeTimeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, z.fadeText, 24);
-    const int pad = z.pad, gap = z.gap, clusterGap = z.clusterGap;
-    const int stopW = z.stop, freezeW = z.freeze, performW = z.perform, fadeLabelW = z.fadeLabel, fadeSliderW = z.fadeSlider,
-              loopsInW = z.loopsIn, beatsW = z.beats, bpmLabelW = z.bpmLabel, bpmW = z.bpm, syncW = z.sync, clickW = z.click, tapW = z.tap;
-    const int tempoW = tempoWidthOf (z);
-    auto playWidth = [&] (bool withPerform) { return playWidthOf (z, withPerform); };
-    const int recordMin = pad * 2 + LooperBar::buttonsWidthFor (z.tightness);
-
-    stopAllButton.setBounds (bottom.removeFromLeft (stopW));
-    bottom.removeFromLeft (clusterGap);
-    auto play = bottom.removeFromLeft (playWidth (performInBottomBar));
-    auto tempo = bottom.removeFromRight (tempoW);
-    bottom.removeFromLeft (clusterGap);
-    bottom.removeFromRight (clusterGap);
-    // RECORD sits between them; it widens for the looper's status line, then stays centred.
-    auto record = bottom.withSizeKeepingCentre (juce::jmin (bottom.getWidth(), recordMin + 380), bottom.getHeight());
-    clusterAreas = { play.reduced (0, 2), record.reduced (0, 2), tempo.reduced (0, 2) };
-    auto row = [pad] (juce::Rectangle<int> r) { return r.reduced (pad, 0).withSizeKeepingCentre (r.getWidth() - pad * 2, 40); };
-
-    auto p = row (play);
-    freezeButton.setBounds (p.removeFromLeft (freezeW));
-    p.removeFromLeft (gap);
+    stopAllButton.setBounds (bar.stop);
+    freezeButton.setBounds (bar.freeze);
     if (performInBottomBar)
-    {
-        performButton.setBounds (p.removeFromLeft (performW));
-        p.removeFromLeft (gap);
-    }
-    fadeTimeLabel.setBounds (p.removeFromLeft (fadeLabelW));
-    fadeTimeSlider.setBounds (p.removeFromLeft (fadeSliderW));
-    p.removeFromLeft (gap);
-    loopStartBox.setBounds (p.removeFromLeft (loopsInW).reduced (0, 4));
-
-    looperBar.setBounds (row (record));
-
-    auto t = row (tempo);
-    beatIndicator.setBounds (t.removeFromLeft (beatsW).reduced (0, 8));
-    t.removeFromLeft (gap);
-    bpmLabel.setVisible (bpmLabelW > 0);
-    bpmLabel.setBounds (t.removeFromLeft (bpmLabelW).withTrimmedRight (6));
-    bpmSlider.setBounds (t.removeFromLeft (bpmW));
-    t.removeFromLeft (gap);
-    syncButton.setBounds (t.removeFromLeft (syncW));
-    t.removeFromLeft (gap);
-    clickButton.setBounds (t.removeFromLeft (clickW));
-    t.removeFromLeft (gap);
-    tapButton.setBounds (t.removeFromLeft (tapW));
+        performButton.setBounds (bar.perform);
+    fadeTimeLabel.setBounds (bar.fadeLabel);
+    fadeTimeSlider.setBounds (bar.fadeSlider);
+    loopStartBox.setBounds (bar.loopsIn);
+    looperBar.setBounds (bar.looper);
+    beatIndicator.setBounds (bar.beats);
+    bpmLabel.setVisible (bar.bpmLabelShown);
+    bpmLabel.setBounds (bar.bpmLabel);
+    bpmSlider.setBounds (bar.bpm);
+    syncButton.setBounds (bar.sync);
+    clickButton.setBounds (bar.click);
+    tapButton.setBounds (bar.tap);
 
     messageArea = area.removeFromBottom (30);
     area.removeFromBottom (6);

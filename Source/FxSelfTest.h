@@ -38,6 +38,7 @@
 #include "SavedAudio.h"
 #include "PluginGuard.h"
 #include "MenuCard.h"
+#include "BottomBarLayout.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -4065,6 +4066,109 @@ namespace FxSelfTest
                        && pluginPanel.plugins.summary.getText() == "1 instrument, 2 effects" && pluginPanel.plugins.retryButton.isVisible(),
                    "Settings > MIDI and Plug-ins drawn to " + file.getFullPathName());
         }
+
+        [&]
+        {
+            // The bottom bar at every width from the smallest window (900 px) up: nothing spills
+            // out of the bar or its frame, nothing overlaps, and the looper's 1ST NOTE stays whole.
+            LooperBar looper;
+            int badWidth = 0, oneRowFrom = 0;
+            juce::String why;
+            for (int width = 900 - 32; width <= 2600 && badWidth == 0; ++width)
+            {
+                const juce::Rectangle<int> barArea (0, 0, width, BottomBarLayout::heightFor (width));
+                const auto l = BottomBarLayout::forBar (barArea);
+                if (! l.twoRows && oneRowFrom == 0)
+                    oneRowFrom = width;
+                struct Part { juce::Rectangle<int> r; int cluster; const char* name; };
+                std::vector<Part> parts { { l.stop, -1, "STOP ALL" }, { l.freeze, 0, "FREEZE" }, { l.fadeSlider, 0, "fade" },
+                                          { l.loopsIn, 0, "Loops in" }, { l.looper, 1, "looper" }, { l.beats, 2, "beats" },
+                                          { l.bpm, 2, "BPM" }, { l.sync, 2, "SYNC" }, { l.click, 2, "CLICK" }, { l.tap, 2, "TAP" } };
+                if (l.performShown)    parts.push_back ({ l.perform, 0, "PERFORM" });
+                if (l.fadeLabelShown)  parts.push_back ({ l.fadeLabel, 0, "Fade label" });
+                if (l.bpmLabelShown)   parts.push_back ({ l.bpmLabel, 2, "BPM label" });
+                for (size_t i = 0; i < parts.size() && why.isEmpty(); ++i)
+                {
+                    const auto& a = parts[i];
+                    if (a.r.isEmpty() || ! barArea.contains (a.r))
+                        why = juce::String (a.name) + " is outside the bar";
+                    else if (a.cluster >= 0 && ! l.clusters[(size_t) a.cluster].contains (a.r))
+                        why = juce::String (a.name) + " is outside its frame";
+                    for (size_t j = i + 1; j < parts.size() && why.isEmpty(); ++j)
+                        if (a.r.intersects (parts[j].r))
+                            why = juce::String (a.name) + " overlaps " + parts[j].name;
+                }
+                for (size_t i = 0; i < 3 && why.isEmpty(); ++i)
+                    for (size_t j = i + 1; j < 3 && why.isEmpty(); ++j)
+                        if (l.clusters[i].intersects (l.clusters[j]))
+                            why = "two frames overlap";
+                looper.setTightness (l.looperTightness);
+                looper.setBounds (l.looper);
+                if (why.isEmpty() && looper.firstNoteButton.getRight() > looper.getWidth())
+                    why = "1ST NOTE is cut off";
+                if (why.isNotEmpty())
+                    badWidth = width;
+            }
+            check (badWidth == 0 && oneRowFrom > 0 && BottomBarLayout::forBar ({ 0, 0, 868, 116 }).twoRows,
+                   "The bottom bar fits every window from 900 px up (RECORD on a second row below "
+                       + juce::String (oneRowFrom + 32) + " px)" + (badWidth != 0 ? " - at " + juce::String (badWidth + 32) + " px: " + why : juce::String()));
+
+            // A picture of the bar at a few window widths.
+            const int widths[] = { 900, 1100, 1260, 1440, 1920 };
+            int sheetHeight = 10;
+            for (auto w : widths)
+                sheetHeight += BottomBarLayout::heightFor (w - 32) + 30;
+            juce::Image sheet (juce::Image::ARGB, 1920 + 20, sheetHeight, true);
+            {
+                juce::Graphics g (sheet);
+                g.fillAll (Theme::panel);
+                int y = 10;
+                for (auto w : widths)
+                {
+                    const auto l = BottomBarLayout::forBar ({ 10, y + 16, w - 32, BottomBarLayout::heightFor (w - 32) });
+                    g.setColour (Theme::textDim);
+                    g.setFont (12.0f);
+                    g.drawText (juce::String (w) + " px window", 10, y, 300, 14, juce::Justification::left);
+                    for (const auto& c : l.clusters)
+                    {
+                        g.setColour (Theme::panelEdge);
+                        g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 6.0f, 1.0f);
+                    }
+                    auto box = [&] (juce::Rectangle<int> r, const juce::String& name, juce::Colour colour)
+                    {
+                        if (r.isEmpty())
+                            return;
+                        g.setColour (colour);
+                        g.fillRoundedRectangle (r.toFloat(), 4.0f);
+                        g.setColour (Theme::text);
+                        g.drawFittedText (name, r, juce::Justification::centred, 1, 0.7f);
+                    };
+                    box (l.stop, "STOP ALL", Theme::danger.darker (0.6f));
+                    box (l.freeze, "FREEZE", Theme::raised);
+                    if (l.performShown) box (l.perform, "PERFORM", Theme::raised);
+                    if (l.fadeLabelShown) box (l.fadeLabel, "Fade", Theme::background);
+                    box (l.fadeSlider, "fade time", Theme::background);
+                    box (l.loopsIn, "Loops in", Theme::raised);
+                    looper.setTightness (l.looperTightness);
+                    looper.setBounds (l.looper);
+                    for (auto* b : std::initializer_list<juce::Component*> { &looper.recButton, &looper.dubButton, &looper.undoButton,
+                                                                             &looper.lengthBox, &looper.firstNoteButton })
+                        box (b->getBounds() + l.looper.getPosition(),
+                             b == &looper.lengthBox ? "length" : dynamic_cast<juce::Button*> (b)->getButtonText(), Theme::raised);
+                    box (l.beats, "beats", Theme::background);
+                    if (l.bpmLabelShown) box (l.bpmLabel, "BPM", Theme::background);
+                    box (l.bpm, "120.0", Theme::background);
+                    box (l.sync, "SYNC", Theme::raised);
+                    box (l.click, "CLICK", Theme::raised);
+                    box (l.tap, "TAP", Theme::raised);
+                    y += l.height + 30;
+                }
+            }
+            const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-bottom-bar.png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "Bottom bar at five widths drawn to " + file.getFullPathName());
+        }();
 
         report.add ({});
         report.add (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED");
