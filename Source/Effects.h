@@ -166,6 +166,18 @@ struct FxParameter
 
 const FxParameter* findFxParameter (const juce::String& name);
 
+// An effect's on/off switch (or one of its other switches), by name - for a MIDI button
+// ("fx.<owner>.<switch>") that turns it on and off.
+struct FxSwitch
+{
+    const char* name;
+    const char* label;
+    bool FxSettings::* member;
+};
+
+const FxSwitch* findFxSwitch (const juce::String& name);
+const FxSwitch* findFxSwitch (bool FxSettings::* member);
+
 // Part-way from one set of effects to another (t 0..1), for scene morphs. Knobs glide; an effect
 // switched on or off along the way is on throughout, its mix fading in from nothing or out to
 // nothing, so it arrives and leaves smoothly; other choices (sync, divisions) change half-way.

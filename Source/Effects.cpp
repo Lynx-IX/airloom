@@ -141,6 +141,33 @@ const FxParameter* findFxParameter (const juce::String& name)
     return nullptr;
 }
 
+static const FxSwitch switches[] {
+    { "gateOn", "Gate", &FxSettings::gateOn },          { "swellOn", "Swell", &FxSettings::swellOn },
+    { "lowCutOn", "Low cut", &FxSettings::lowCutOn },   { "eqOn", "EQ", &FxSettings::eqOn },
+    { "compOn", "Compressor", &FxSettings::compOn },    { "tapeOn", "Tape", &FxSettings::tapeOn },
+    { "filterOn", "Filter", &FxSettings::filterOn },    { "filterHighPass", "Filter high-pass", &FxSettings::filterHighPass },
+    { "octaveOn", "Octave", &FxSettings::octaveOn },    { "chorusOn", "Chorus", &FxSettings::chorusOn },
+    { "motionOn", "Motion", &FxSettings::motionOn },    { "delayOn", "Delay", &FxSettings::delayOn },
+    { "delaySync", "Delay sync", &FxSettings::delaySync }, { "delayPingPong", "Delay ping-pong", &FxSettings::delayPingPong },
+    { "reverbOn", "Reverb", &FxSettings::reverbOn },
+};
+
+const FxSwitch* findFxSwitch (const juce::String& name)
+{
+    for (auto& s : switches)
+        if (name == s.name)
+            return &s;
+    return nullptr;
+}
+
+const FxSwitch* findFxSwitch (bool FxSettings::* member)
+{
+    for (auto& s : switches)
+        if (s.member == member)
+            return &s;
+    return nullptr;
+}
+
 double* FxSettings::findParameter (const juce::String& name)
 {
     if (auto* p = findFxParameter (name))

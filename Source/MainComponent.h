@@ -404,6 +404,8 @@ private:
     void openEditor (int index);
     void closeEditor (int index);
     void showPluginScanner();
+    const FxSettings* fxSettingsOf (const juce::String& owner) const;
+    juce::String describeFxTarget (const juce::String& target) const;
     void retryCrashedPlugins();
     juce::StringArray midiDeviceLines() const;
     void applyInstrument (int index);

@@ -475,8 +475,10 @@ return level; it's saved with the set.
 after its built-in effects. Their settings are saved with the set.
 
 **MIDI on knobs**: right-click any effect knob > Learn MIDI control, then turn a knob on your controller. Moving it switches its
-section on, and an open panel follows along. Knobs on groups, channels and Space are saved with the set; knobs on
-inputs and instruments belong to the computer, like their faders.
+section on, and an open panel follows along. **MIDI on the on/off boxes**: right-click an effect's tick box (Reverb,
+Delay, Filter, Tape...; also Sync, Ping-pong and High-pass) > Learn MIDI control, then press a pad or button: each press
+turns that effect on or off, and a MIDI Mix button lights while it's on. Knobs and buttons on groups, channels and Space
+are saved with the set; those on inputs and instruments belong to the computer, like their faders.
 
 ## Sync
 

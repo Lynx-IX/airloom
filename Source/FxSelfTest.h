@@ -3549,6 +3549,27 @@ namespace FxSelfTest
             LoopPlayer::blockClock = 0;
         }();
 
+        // ---- Each effect's on/off box can have a MIDI button ----
+        {
+            // Every switch a knob turns on has a name a MIDI button can use, and the names find their switches.
+            bool allNamed = true;
+            for (auto flag : { &FxSettings::gateOn, &FxSettings::swellOn, &FxSettings::lowCutOn, &FxSettings::eqOn, &FxSettings::compOn,
+                                &FxSettings::tapeOn, &FxSettings::filterOn, &FxSettings::filterHighPass, &FxSettings::octaveOn,
+                                &FxSettings::chorusOn, &FxSettings::motionOn, &FxSettings::delayOn, &FxSettings::delaySync,
+                                &FxSettings::delayPingPong, &FxSettings::reverbOn })
+            {
+                const auto* sw = findFxSwitch (flag);
+                allNamed = allNamed && sw != nullptr && findFxSwitch (juce::String (sw->name)) == sw
+                        && findFxParameter (sw->name) == nullptr;   // never mistaken for a knob
+            }
+            FxSettings fx;
+            const auto* reverb = findFxSwitch ("reverbOn");
+            fx.*(reverb->member) = ! (fx.*(reverb->member));
+            check (allNamed && fx.reverbOn && findFxSwitch ("reverbMix") == nullptr
+                       && MidiMap::isSetTarget ("fx.ch.abc.reverbOn") && ! MidiMap::isSetTarget ("fx.in.0.delayOn"),
+                   "Every effect's on/off box has a name for a MIDI button (a channel's or group's travels with the set)");
+        }
+
         // ---- A card made from a menu shows every setting in it, ticked as in the menu ----
         {
             bool loud = true;

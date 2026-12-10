@@ -7960,9 +7960,88 @@ void MainComponent::showFxPanel (juce::Component& anchor, const juce::String& ti
     {
         showLearnMenu ("fx." + owner + "." + parameter, title + " " + label);
     };
+    panel->onSwitchRightClick = [this, owner, title] (const juce::String& name, const juce::String& label)
+    {
+        showLearnMenu ("fx." + owner + "." + name, title + " " + label.toLowerCase());
+    };
     openFxPanel = panel.get();
     openFxOwner = owner;
     juce::CallOutBox::launchAsynchronously (std::move (panel), anchor.getScreenBounds(), nullptr);
+}
+
+// The effects an owner ("space", "in.<j>", "inst.<j>", "live.<uid>", "grp.<uid>", "ch.<uid>") has now.
+const FxSettings* MainComponent::fxSettingsOf (const juce::String& owner) const
+{
+    const auto uid = owner.fromFirstOccurrenceOf (".", false, false);
+    if (owner == "space")
+        return &liveSet.space;
+    if (owner.startsWith ("in."))
+        return juce::isPositiveAndBelow (owner.getTrailingIntValue(), (int) liveSet.inputs.size())
+                   ? &liveSet.inputs[(size_t) owner.getTrailingIntValue()].fx : nullptr;
+    if (owner.startsWith ("inst."))
+        return juce::isPositiveAndBelow (owner.getTrailingIntValue(), (int) liveSet.instruments.size())
+                   ? &liveSet.instruments[(size_t) owner.getTrailingIntValue()].fx : nullptr;
+    if (owner.startsWith ("live."))
+        for (const auto& g : liveSet.liveGroups)
+            if (g.uid == uid)
+                return &g.fx;
+    if (owner.startsWith ("grp."))
+        for (const auto& r : liveSet.rows)
+            if (r.uid == uid)
+                return &r.fx;
+    if (owner.startsWith ("ch."))
+        for (const auto& r : liveSet.rows)
+            for (const auto& s : r.slots)
+                if (s.uid == uid)
+                    return &s.fx;
+    return nullptr;
+}
+
+// "fx.<owner>.<knob or switch>" in words: "Mic reverb on/off", "Drums delay mix".
+juce::String MainComponent::describeFxTarget (const juce::String& t) const
+{
+    const auto owner = t.fromFirstOccurrenceOf ("fx.", false, false).upToLastOccurrenceOf (".", false, false);
+    const auto control = t.fromLastOccurrenceOf (".", false, false);
+    const auto uid = owner.fromFirstOccurrenceOf (".", false, false);
+
+    juce::String who;
+    if (owner == "space")
+        who = "Space";
+    else if (owner.startsWith ("in.") && juce::isPositiveAndBelow (owner.getTrailingIntValue(), (int) liveSet.inputs.size()))
+        who = liveSet.inputs[(size_t) owner.getTrailingIntValue()].name;
+    else if (owner.startsWith ("inst.") && juce::isPositiveAndBelow (owner.getTrailingIntValue(), (int) liveSet.instruments.size()))
+        who = instrumentName (owner.getTrailingIntValue());
+    else if (owner.startsWith ("live."))
+    {
+        for (const auto& g : liveSet.liveGroups)
+            if (g.uid == uid)
+                who = g.name;
+    }
+    else if (owner.startsWith ("grp."))
+    {
+        for (const auto& r : liveSet.rows)
+            if (r.uid == uid)
+                who = r.name;
+    }
+    else if (owner.startsWith ("ch."))
+    {
+        for (const auto& r : liveSet.rows)
+            for (const auto& s : r.slots)
+                if (s.uid == uid)
+                    who = s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension();
+    }
+    if (who.isEmpty())
+        who = "Effects that are gone";
+
+    if (const auto* sw = findFxSwitch (control))
+        return who + " " + juce::String (sw->label).toLowerCase() + " on/off";
+    if (const auto* p = findFxParameter (control))
+    {
+        const auto* section = p->section != nullptr ? findFxSwitch (p->section) : nullptr;
+        return who + " " + (section != nullptr ? juce::String (section->label).toLowerCase() + " " : juce::String())
+                   + juce::String (p->label).toLowerCase();
+    }
+    return who + " " + control;
 }
 
 bool MainComponent::changeFx (const juce::String& owner, const std::function<void (FxSettings&)>& change)
@@ -9385,7 +9464,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
     if (learnTarget.isNotEmpty())
     {
         const auto base = learnTarget.upToFirstOccurrenceOf ("@", false, false);   // PERFORM on a group or channel
-        const bool isFader = learnTarget.containsIgnoreCase ("fader") || learnTarget.endsWith (".vol") || learnTarget.startsWith ("fx.")
+        const bool isFxSwitch = learnTarget.startsWith ("fx.") && findFxSwitch (learnTarget.fromLastOccurrenceOf (".", false, false)) != nullptr;
+        const bool isFader = learnTarget.containsIgnoreCase ("fader") || learnTarget.endsWith (".vol") || (learnTarget.startsWith ("fx.") && ! isFxSwitch)
                           || learnTarget == "bpm" || base == "perf.filter" || base == "perf.wash"
                           || base == "perf.duckDepth";
 
@@ -9436,6 +9516,19 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
         // An effect knob: "fx.<owner>.<knob>". Moving it switches its section on, as on screen.
         if (target.startsWith ("fx."))
         {
+            // An on/off switch: each press turns it on or off.
+            if (const auto* sw = findFxSwitch (target.fromLastOccurrenceOf (".", false, false)))
+            {
+                if (pressed)
+                {
+                    const auto owner = target.fromFirstOccurrenceOf ("fx.", false, false).upToLastOccurrenceOf (".", false, false);
+                    bool nowOn = false;
+                    if (changeFx (owner, [sw, &nowOn] (FxSettings& fx) { nowOn = ! (fx.*(sw->member)); fx.*(sw->member) = nowOn; }))
+                        infoMessage = describeTarget (target).upToLastOccurrenceOf (" on/off", false, false) + (nowOn ? ": on" : ": off");
+                    updateMidiLeds();
+                }
+                continue;
+            }
             if (m.isController())
             {
                 const auto owner = target.fromFirstOccurrenceOf ("fx.", false, false).upToLastOccurrenceOf (".", false, false);
@@ -9702,6 +9795,12 @@ void MainComponent::updateMidiLeds (bool allOff)
     for (int i = 0; i < (int) liveSet.inputs.size(); ++i)
         want ("arm." + juce::String (i), liveSet.inputs[(size_t) i].armed);
     want ("mute", outputMuted);
+    // An effect's on/off button: lit while the effect is on.
+    for (const auto& t : midiMap.getTargets())
+        if (t.startsWith ("fx."))
+            if (const auto* sw = findFxSwitch (t.fromLastOccurrenceOf (".", false, false)))
+                if (const auto* fx = fxSettingsOf (t.fromFirstOccurrenceOf ("fx.", false, false).upToLastOccurrenceOf (".", false, false)))
+                    want (t, fx->*(sw->member));
 
     if (allOff)
         for (auto& [note, lit] : wanted)
@@ -9858,6 +9957,8 @@ juce::String MainComponent::describeTarget (const juce::String& t) const
         for (const auto& s : liveSet.scenes)
             if ("scene." + s.uid == t)
                 return "scene " + s.name;
+    if (t.startsWith ("fx."))
+        return describeFxTarget (t);
     return t;
 }
 

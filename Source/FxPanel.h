@@ -23,6 +23,8 @@ public:
     enum class Kind { channel, space };
 
     std::function<void (const juce::String& parameter, const juce::String& label)> onKnobRightClick;
+    // An on/off box right-clicked: its switch's name ("reverbOn") and what to call it.
+    std::function<void (const juce::String& name, const juce::String& label)> onSwitchRightClick;
 
     FxPanel (const juce::String& panelTitle, const FxSettings& initial, juce::Colour accentColour,
              std::function<void (const FxSettings&)> onSettingsChanged, Kind panelKind = Kind::channel)
@@ -227,7 +229,13 @@ private:
 
         if (onFlag != nullptr)
         {
-            s->toggle = std::make_unique<juce::ToggleButton> (name);
+            auto toggle = std::make_unique<RightClickable<juce::ToggleButton>> (name);
+            toggle->onRightClick = [this, onFlag]
+            {
+                if (auto* sw = findFxSwitch (onFlag); sw != nullptr && onSwitchRightClick)
+                    onSwitchRightClick (sw->name, juce::String (sw->label) + " on/off");
+            };
+            s->toggle = std::move (toggle);
             s->toggle->setToggleState (settings.*onFlag, juce::dontSendNotification);
             s->toggle->setColour (juce::ToggleButton::tickColourId, accent);
             s->onFlag = onFlag;
@@ -270,8 +278,13 @@ private:
         return *knob;
     }
 
-    void addToggle (Section& s, juce::ToggleButton& button, bool FxSettings::* member)
+    void addToggle (Section& s, RightClickable<juce::ToggleButton>& button, bool FxSettings::* member)
     {
+        button.onRightClick = [this, member]
+        {
+            if (auto* sw = findFxSwitch (member); sw != nullptr && onSwitchRightClick)
+                onSwitchRightClick (sw->name, juce::String (sw->label) + " on/off");
+        };
         button.setToggleState (settings.*member, juce::dontSendNotification);
         button.setColour (juce::ToggleButton::tickColourId, accent);
         button.onClick = [this, &s, &button, member] { settings.*member = button.getToggleState(); switchOn (s); updateLooks(); changed(); };
@@ -376,6 +389,6 @@ private:
     std::vector<std::pair<int, int>> rows;   // which sections go on each line: [first, last)
     std::vector<std::pair<juce::ToggleButton*, bool FxSettings::*>> toggles;
     juce::Slider* timeKnob = nullptr;
-    juce::ToggleButton syncButton, pingPongButton, highPassButton;
+    RightClickable<juce::ToggleButton> syncButton, pingPongButton, highPassButton;
     juce::ComboBox divisionBox, intervalBox;
 };
