@@ -136,6 +136,11 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   5 ms across, where the wave itself shows; **+** / **-**, **WHOLE** (or double-click), and **START** / **END** to jump
   close in on a trim handle. Shift + wheel, or dragging the waveform, scrolls. The exact start and end times are at the
   top; the arrow keys move the last handle you touched by 1 ms (10 ms with Shift).
+- **Seeing where it plays:** a ruler along the top of the sample editor shows the time (down to milliseconds when
+  zoomed in), and loops show bar numbers at their bar lines. While the channel plays, a white **needle** moves across
+  the waveform with its time beside it - a loop as it goes round, stretched to the tempo or not, and a one-shot from
+  when it's fired - and the **CUE** preview has an orange one. Play it, watch where the hit you want falls, and put the
+  cut there.
 - **Reverse:** a channel's card > **Play reversed** flips the sample (it crossfades over if playing). The channel
   shows `REV`. Works with smooth loop points and overdubs; recorded files stay forwards on disk.
 - **Samples that aren't cut as loops:** right-click the channel name > **Smooth loop point** and pick a blend time

@@ -20,10 +20,13 @@ public:
             position = 0;
         }
         playing = preview != nullptr;
+        progressNow = playing.load() ? 0.0f : -1.0f;
     }   // 'old' is let go here, on the message thread, never in the audio callback
 
     void stop()                    { play (nullptr); }
     bool isPlaying() const         { return playing.load(); }
+    // How far through the preview it is (0 to 1), or -1 when nothing is previewing.
+    float progress() const         { return playing.load() ? progressNow.load() : -1.0f; }
 
     // The click: on while 'on', a beat every 'samplesPerBeat' from 'anchor', beat 1 of each bar accented.
     void setClick (bool on, juce::int64 anchor, double samplesPerBeat, int beatsPerBar, float level)
@@ -61,8 +64,12 @@ public:
             right[i] += data.getSample (data.getNumChannels() > 1 ? 1 : 0, position + i);
         }
         position += juce::jmax (0, count);
+        progressNow = (float) position / (float) juce::jmax (1, data.getNumSamples());
         if (position >= data.getNumSamples())
+        {
             playing = false;   // done (the clip itself is let go on the next play or stop)
+            progressNow = -1.0f;
+        }
     }
 
 private:
@@ -110,6 +117,7 @@ private:
     juce::SpinLock lock;
     LoopClipPtr preview;                       // swapped under lock
     int position = 0;                          // audio thread (reset under lock)
+    std::atomic<float> progressNow { -1.0f };   // position / length, for the editor's needle
     std::atomic<bool> playing { false }, clickOn { false };
     std::atomic<juce::int64> clickAnchor { 0 };
     std::atomic<double> beatSamples { 0.0 };

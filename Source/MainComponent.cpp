@@ -7169,6 +7169,33 @@ void MainComponent::showSampleEditor (int row, int slot)
             auto [pr, ps] = liveSet.findSlot (id);
             return ps != nullptr && ps->playing;
         };
+        // Where the channel is in the sample right now, on the editor's timeline (-1: not playing).
+        editor->playheadSeconds = [this, id = sl.id, whole = clip->data.getNumSamples() / clip->sampleRate]
+        {
+            auto [pr, ps] = liveSet.findSlot (id);
+            const double rate = currentSampleRate.load();
+            const auto now = LoopPlayer::blockClock.load();
+            if (ps == nullptr || rate <= 0.0)
+                return -1.0;
+            if (ps->oneShot)
+            {
+                // From when it was fired, at its own speed, until it's done.
+                if (ps->shotAt < 0 || now < ps->shotAt)
+                    return -1.0;
+                const double into = (double) (now - ps->shotAt) / rate;
+                const double end = ps->shape.end > 0.0 ? juce::jmin (ps->shape.end, whole) : whole;
+                return into < end - ps->shape.start ? ps->shape.start + into : -1.0;
+            }
+            const auto played = ps->playingClip;
+            if (! ps->playing || ps->loading || played == nullptr || ps->anchor < 0 || now < ps->anchor)
+                return -1.0;
+            // Loops are phase-locked to their anchor (as LoopPlayer reads them), stretched or not.
+            const double length = (double) played->data.getNumSamples();
+            if (length <= 0.0)
+                return -1.0;
+            const double pos = std::fmod ((double) (now - ps->anchor) * played->sampleRate / rate, length);
+            return SampleEditor::timelineAt (pos / length, ps->shape, whole, smoothingFor (*ps));
+        };
         if (cueActive.load())
         {
             auto* raw = editor.get();
@@ -7183,6 +7210,7 @@ void MainComponent::showSampleEditor (int row, int slot)
                 cue.play (shape.isSet() ? makeShaped (*clip, shape) : clip);
             };
             editor->isCueing = [this] { return cue.isPlaying(); };
+            editor->cueProgress = [this] { return (double) cue.progress(); };
         }
         juce::CallOutBox::launchAsynchronously (std::move (editor), card->getScreenBounds(), nullptr);
     });
@@ -7962,6 +7990,7 @@ void MainComponent::playPressed (int row, int slot)
             if (rw->choke)
                 engineFor (*rw).chokeShots (0.008);
             engineFor (*rw).triggerShot (id, clip, dbToGain (sl->volumeDb));
+            sl->shotAt = LoopPlayer::blockClock.load();
             sl->flashUntil = juce::Time::getMillisecondCounter()
                            + (juce::uint32) (1000.0 * clip->data.getNumSamples() / clip->sampleRate);
         });

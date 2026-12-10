@@ -2305,7 +2305,10 @@ namespace FxSelfTest
 
             // The editor, for a look.
             SampleEditor editor ("Whale song", std::make_shared<const LoopClip> (tone), shape, Theme::rowColour (1), true, 60.0 / 72.0, 4);
-            editor.setBounds (0, 0, 760, 300);
+            editor.setBounds (0, 0, 760, 322);
+            editor.playheadSeconds = [] { return 2.3; };   // the channel 2.3 s in, the CUE preview a third through
+            editor.cueProgress = [] { return 0.33; };
+            editor.refreshNeedles();
             const auto image = editor.createComponentSnapshot (editor.getLocalBounds());
             const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-sample-editor.png");
             file.deleteFile();
@@ -2666,6 +2669,31 @@ namespace FxSelfTest
             check (started && std::abs (heard.getSample (0, 500) - 0.5f) < 0.001f && std::abs (heard.getSample (1, 1500) - 0.1f) < 0.001f
                        && ! preview.isPlaying(),
                    "A preview plays once in the cue (with half the main mix under it), then stops");
+
+            // The editor's orange needle: how far through the preview it is, and none once it's done.
+            CueMix needle;
+            needle.setMainLevel (0.0f);
+            const float before = needle.progress();
+            needle.play (clip);
+            renderAll (needle, 0, 480, 0.0f);
+            const float partWay = needle.progress();
+            renderAll (needle, 480, 960, 0.0f);
+            check (before < 0.0f && std::abs (partWay - 0.48f) < 0.001f && needle.progress() < 0.0f,
+                   "The CUE needle follows the preview (" + juce::String (partWay, 2) + " of the way after 480 of 1000 samples) and goes when it ends");
+        }
+
+        // ---- The sample editor's needle: where a playing loop is in the sample ----
+        {
+            SampleShape trim;
+            trim.start = 1.0;
+            trim.end = 3.0;
+            const double half = SampleEditor::timelineAt (0.5, trim, 4.0, 0.0);
+            const double blended = SampleEditor::timelineAt (0.5, trim, 4.0, 0.5);   // the last 0.5 s is blended into the start
+            const double whole = SampleEditor::timelineAt (0.25, {}, 4.0, 0.0);
+            const double tooLong = SampleEditor::timelineAt (1.0, trim, 4.0, 5.0);    // a blend is at most a third of the loop
+            check (std::abs (half - 2.0) < 1.0e-9 && std::abs (blended - 1.75) < 1.0e-9 && std::abs (whole - 1.0) < 1.0e-9
+                       && std::abs (tooLong - (3.0 - 2.0 / 3.0)) < 1.0e-9,
+                   "The editor's needle lands inside the trim, allowing for a smoothed loop point");
         }
 
         // ---- Ableton Link ----

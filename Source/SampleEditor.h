@@ -10,6 +10,8 @@
 // The waveform is the sample as it plays (reversed if the channel is), before its trim.
 // It zooms (wheel, + / -, or straight to a handle) down to a few milliseconds across, where
 // the wave itself shows; the arrow keys then nudge the last handle touched by 1 ms.
+// A ruler along the top shows the time, and needles show where the channel (white) and the
+// CUE preview (orange) are in the sample as they play, so cuts can be put on the right spot.
 class SampleEditor : public juce::Component, private juce::Timer
 {
 public:
@@ -18,6 +20,18 @@ public:
     std::function<void()> onCue;           // CUE: hear the trimmed sample in the cue output only (set when there is one)
     std::function<bool()> isCueing;
     std::function<bool()> isPlaying;
+    std::function<double()> playheadSeconds;   // where the channel is, on this timeline (< 0: not playing)
+    std::function<double()> cueProgress;       // how far through the CUE preview (0 to 1; < 0: none)
+
+    // Where a loop playing 'fraction' of the way through is on the editor's timeline: inside the
+    // trim, less the bit a smoothed loop point blends into its start (as makeSeamlessLoop does).
+    static double timelineAt (double fraction, const SampleShape& shape, double wholeSeconds, double seamSeconds)
+    {
+        const double end = shape.end > 0.0 ? juce::jmin (shape.end, wholeSeconds) : wholeSeconds;
+        const double trimmed = juce::jmax (0.0, end - shape.start);
+        const double seam = juce::jlimit (0.0, trimmed / 3.0, seamSeconds);
+        return shape.start + juce::jlimit (0.0, 1.0, fraction) * (trimmed - seam);
+    }
 
     // beatSeconds > 0 and isLoop: the end can snap so the loop is a whole number of beats.
     SampleEditor (const juce::String& name, LoopClipPtr sample, const SampleShape& initial, juce::Colour accent,
@@ -36,7 +50,7 @@ public:
         addChildComponent (cueButton);
         cueButton.setWantsKeyboardFocus (false);
         cueButton.setTooltip ("Hear the trimmed sample in your headphones (the cue output) only - the audience doesn't");
-        cueButton.onClick = [this] { if (onCue) onCue(); };
+        cueButton.onClick = [this] { cuedShape = shape; if (onCue) onCue(); };
         normaliseButton.setTooltip ("Gain that brings the loudest moment to just under full scale");
         normaliseButton.onClick = [this] { normalise(); };
         resetButton.setTooltip ("Back to the whole sample, no fades, no gain");
@@ -83,8 +97,8 @@ public:
         buildOverview();
         viewLength = length;
         buildPeaks();
-        setSize (760, 300);
-        startTimerHz (8);
+        setSize (760, 322);
+        startTimerHz (30);   // the needles move smoothly
     }
 
     // What the waveform shows: from 'start', 'seconds' long (kept inside the sample, and at least
@@ -170,13 +184,11 @@ public:
             g.fillRect ((float) wave.getX() + (float) x, mid - hi * half, 1.0f, juce::jmax (1.0f, (hi - lo) * half));
         }
 
-        // How far in it is, and where.
+        drawRuler (g, s0, s1);
+
+        // Where the view is in the whole sample, when zoomed in.
         if (viewLength < length - 0.0005)
         {
-            g.setColour (Theme::textDim);
-            g.setFont (juce::FontOptions (11.5f));
-            g.drawText (juce::String (viewStart, 3) + " s", wave.reduced (6, 4), juce::Justification::topLeft);
-            g.drawText (juce::String (viewStart + viewLength, 3) + " s", wave.reduced (6, 4), juce::Justification::topRight);
             const auto bar = r.withTop (r.getBottom() - 3.0f).withTrimmedLeft (2.0f).withTrimmedRight (2.0f);
             g.setColour (Theme::panelEdge);
             g.fillRect (bar);
@@ -194,6 +206,13 @@ public:
                 const float x = xAt (s0 + n * beat);
                 g.setColour (Theme::panelEdge.withAlpha (n % barBeats == 0 ? 0.9f : 0.4f));
                 g.fillRect (x, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
+                if (n % barBeats == 0)   // bar numbers, counted from the trim's start
+                {
+                    g.setColour (colour.withAlpha (0.8f));
+                    g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+                    g.drawText (juce::String (n / barBeats + 1), juce::Rectangle<float> (x + 3.0f, r.getY() + 14.0f, 30.0f, 12.0f),
+                                juce::Justification::centredLeft);
+                }
             }
 
         // Fade curves, then the handles (only what's in view).
@@ -232,8 +251,13 @@ public:
         drawFadeHandle (s0 + shape.fadeIn, dragging == Handle::fadeIn);
         drawFadeHandle (s1 - shape.fadeOut, dragging == Handle::fadeOut);
 
-        // The hint under the waveform.
         g.restoreState();
+
+        // Where it's playing: the channel (white) and the CUE preview (orange).
+        drawNeedle (g, cueNeedle, Theme::warn);
+        drawNeedle (g, needle, Theme::text);
+
+        // The hint under the waveform.
         g.setColour (Theme::textDim);
         g.setFont (juce::FontOptions (12.0f));
         g.drawText ("Drag the edge bars to trim, the dots to fade. Wheel zooms; arrow keys nudge 1 ms. The file is never changed.",
@@ -245,6 +269,8 @@ public:
         auto area = getLocalBounds().reduced (12);
         titleArea = area.removeFromTop (24);
         area.removeFromTop (6);
+        ruler = area.removeFromTop (20);
+        area.removeFromTop (2);
         auto controls = area.removeFromBottom (30);
         area.removeFromBottom (4);
         auto hintRow = area.removeFromBottom (22);
@@ -390,6 +416,7 @@ private:
 
     void timerCallback() override
     {
+        refreshNeedles();
         const bool cueing = isCueing && isCueing();
         cueButton.setColour (juce::TextButton::buttonColourId, cueing ? Theme::warn : Theme::raised);
         cueButton.setColour (juce::TextButton::textColourOffId, cueing ? Theme::background : Theme::text);
@@ -398,6 +425,25 @@ private:
         playButton.setColour (juce::TextButton::buttonColourId, on ? colour : Theme::raised);
         playButton.setColour (juce::TextButton::textColourOffId, on ? Theme::background : Theme::text);
     }
+
+public:
+    // Asks where the channel and the CUE preview are, and moves the needles (30 times a second).
+    void refreshNeedles()
+    {
+        // Repaint only when one moves (or comes or goes).
+        const double now = playheadSeconds ? playheadSeconds() : -1.0;
+        const double p = cueProgress ? cueProgress() : -1.0;
+        const double cueAt = p >= 0.0 ? timelineAt (p, cuedShape, length, 0.0) : -1.0;
+        auto moved = [this] (double a, double b) { return (a < 0.0) != (b < 0.0) || std::abs (xAt (a) - xAt (b)) >= 0.5f; };
+        if (moved (now, needle) || moved (cueAt, cueNeedle))
+        {
+            needle = now;
+            cueNeedle = cueAt;
+            repaint (ruler.getUnion (wave).expanded (40, 2));
+        }
+    }
+
+private:
 
     void changed (bool notify)
     {
@@ -437,6 +483,68 @@ private:
         if (shape.fadeOut > 0.0 && t > endSeconds() - shape.fadeOut)
             e *= 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * (float) ((endSeconds() - t) / shape.fadeOut));
         return juce::jlimit (0.0f, 1.0f, e);
+    }
+
+    // The time along the top: seconds, a label every 70 pixels or more, small ticks between;
+    // the trim marked in the group's colour underneath.
+    void drawRuler (juce::Graphics& g, double s0, double s1) const
+    {
+        const auto rr = ruler.toFloat();
+        Theme::drawSurface (g, rr, Theme::background.withAlpha (0.55f), 4.0f);
+        g.saveState();
+        g.reduceClipRegion (ruler);
+
+        g.setColour (colour.withAlpha (0.6f));
+        const float t0 = juce::jmax (rr.getX(), xAt (s0)), t1 = juce::jmin (rr.getRight(), xAt (s1));
+        if (t1 > t0)
+            g.fillRect (t0, rr.getBottom() - 2.0f, t1 - t0, 2.0f);
+
+        const double perSecond = wave.getWidth() / juce::jmax (1.0e-6, viewLength);
+        static constexpr double steps[] = { 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0 };
+        double step = steps[std::size (steps) - 1];
+        for (double candidate : steps)
+            if (candidate * perSecond >= 70.0) { step = candidate; break; }
+        const double minor = step / 5.0;
+        const int decimals = step >= 1.0 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+
+        g.setFont (juce::FontOptions (10.5f));
+        for (auto i = (juce::int64) std::floor (viewStart / minor); (double) i * minor <= viewStart + viewLength; ++i)
+        {
+            const double t = (double) i * minor;
+            const float x = xAt (t);
+            const bool major = i % 5 == 0;
+            g.setColour (Theme::textDim.withAlpha (major ? 0.9f : 0.45f));
+            g.fillRect (x, rr.getBottom() - (major ? 8.0f : 4.0f), 1.0f, major ? 8.0f : 4.0f);
+            if (major)
+            {
+                const auto text = t >= 60.0 && step >= 1.0
+                                    ? juce::String ((int) t / 60) + ":" + juce::String ((int) t % 60).paddedLeft ('0', 2)
+                                    : juce::String (t, decimals) + " s";
+                g.drawText (text, juce::Rectangle<float> (x + 3.0f, rr.getY(), 66.0f, rr.getHeight() - 5.0f), juce::Justification::centredLeft);
+            }
+        }
+        g.restoreState();
+    }
+
+    // A needle down the ruler and waveform at 't', its time in a tag on the ruler.
+    void drawNeedle (juce::Graphics& g, double t, juce::Colour c) const
+    {
+        if (t < 0.0 || t < viewStart || t > viewStart + viewLength)
+            return;
+        const float x = xAt (t);
+        const auto rr = ruler.toFloat();
+        g.setColour (c);
+        g.fillRect (x - 0.75f, rr.getY(), 1.5f, (float) wave.getBottom() - rr.getY());
+
+        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        const auto text = juce::String (t, viewLength < 2.0 ? 3 : 2) + " s";
+        const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 10.0f;
+        auto tag = juce::Rectangle<float> (x + 2.0f, rr.getY() + 1.0f, w, rr.getHeight() - 2.0f);
+        if (tag.getRight() > (float) wave.getRight())
+            tag.setX (x - 2.0f - w);
+        g.fillRoundedRectangle (tag, 3.0f);
+        g.setColour (Theme::background);
+        g.drawText (text, tag, juce::Justification::centred);
     }
 
     float xAt (double t) const        { return (float) wave.getX() + (float) ((t - viewStart) / juce::jmax (1.0e-6, viewLength)) * (float) wave.getWidth(); }
@@ -569,7 +677,9 @@ private:
     double beat, length = 0.0;
     int barBeats;
 
-    juce::Rectangle<int> titleArea, hintArea, wave;
+    juce::Rectangle<int> titleArea, hintArea, wave, ruler;
+    SampleShape cuedShape;                   // the shape the CUE preview was made with
+    double needle = -1.0, cueNeedle = -1.0;  // where they're playing, in seconds (< 0: not)
     std::vector<float> peaks, lows;          // per pixel of the view: highest and lowest
     std::vector<float> overviewHigh, overviewLow;
     static constexpr int overviewBlock = 256;
