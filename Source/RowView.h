@@ -392,9 +392,10 @@ public:
             repaint();
         }
 
-        if (row.name != name || newColour != colour)
+        if (row.name != name || newColour != colour || row.switchLoops != switchLoops)
         {
             name = row.name;
+            switchLoops = row.switchLoops;
             colour = newColour;
             strip.fader.setColour (juce::Slider::trackColourId, colour);
             repaint();
@@ -525,10 +526,26 @@ public:
             g.fillPath (arrow);
         }
 
+        auto nameBox = nameArea.withLeft (arrowArea.getRight()).withTrimmedRight (24).reduced (2, 0);
+
+        // A Switch group (one loop at a time) says so under its name.
+        if (switchLoops)
+        {
+            auto pillRow = nameBox.removeFromBottom (collapsed ? 12 : 14);
+            nameBox.removeFromBottom (1);
+            g.setFont (juce::FontOptions (collapsed ? 8.5f : 9.5f, juce::Font::bold));
+            const int w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), "SWITCH")) + 10;
+            const auto pill = pillRow.withWidth (w).toFloat();
+            g.setColour (colour.withAlpha (0.22f));
+            g.fillRoundedRectangle (pill, 3.0f);
+            g.setColour (colour);
+            g.drawRoundedRectangle (pill.reduced (0.5f), 3.0f, 1.0f);
+            g.drawText ("SWITCH", pill, juce::Justification::centred);
+        }
+
         g.setColour (colour);
         g.setFont (Theme::heading (14.0f, 0.1f));
-        g.drawFittedText (name.toUpperCase(), nameArea.withLeft (arrowArea.getRight()).withTrimmedRight (24).reduced (2, 0),
-                          juce::Justification::centredLeft, collapsed ? 1 : 2);
+        g.drawFittedText (name.toUpperCase(), nameBox, juce::Justification::centredLeft, collapsed || switchLoops ? 1 : 2);
     }
 
     void resized() override
@@ -647,6 +664,7 @@ private:
     int columns = 1, dropMarker = -1, groupDropSide = 0;
     bool collapsed = false, arrowHover = false;
     bool fixedColumns = false;
+    bool switchLoops = false;   // the group plays one loop at a time (shown under its name)
     juce::OwnedArray<ChannelCard> cards;
     juce::TextButton addButton { "+" };
     juce::TextButton fxButton { "FX" };

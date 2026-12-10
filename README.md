@@ -113,7 +113,8 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 - **Switch groups** (group menu > *Switch: one loop at a time*): PLAY brings a loop straight in - no fade - on the next
   beat or bar (as **Start** says), from its top, and every other loop in the group stops at that same moment. Put a
   sustained chord in each channel and play chord progressions, or a drum part per song section and move between them.
-  Pressing the loop that's playing stops it on the next beat or bar. One-shots in the group play as usual.
+  Pressing the loop that's playing stops it on the next beat or bar. One-shots in the group play as usual. A Switch
+  group shows **SWITCH** under its name.
 - For a **manual crossfade**, move the channel faders yourself. Each channel is a mixer strip with its own vertical
   fader and level meter; the group's fader and meter sit at the left of the group. A channel with its own **FX**
   is metered after them (so a reverb tail shows); the group meter shows the group after its FX and fader.
