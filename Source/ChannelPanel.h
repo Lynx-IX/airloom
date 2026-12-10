@@ -16,7 +16,7 @@ public:
         bool hasFile = false, oneShot = false, reverse = false, follows = false, shaped = false;
         bool playing = false, canUndoDub = false, canMatch = false, canChop = false, again = false;
         bool canMoveLeft = false, canMoveRight = false, canSetBpm = false;
-        int smoothIndex = 0, semitones = 0;
+        int smoothIndex = 0, semitones = 0, speed = 0;
 
         juce::String signature() const
         {
@@ -26,6 +26,7 @@ public:
                 s.add (b ? "1" : "0");
             s.add (juce::String (smoothIndex));
             s.add (juce::String (semitones));
+            s.add (juce::String (speed));
             return s.joinIntoString ("|");
         }
     };
@@ -209,8 +210,13 @@ private:
         {
             Tile t { "Tempo and key", s.keyText };
             if (loop)
+            {
                 t.lines.push_back ({ {}, { button ("Follow the tempo", 61, true, s.follows),
                                            moreButton ("Set BPM from it...", More::tempo, s.canSetBpm) } });
+                t.lines.push_back ({ "Speed", { button ("Half-time", 70, true, s.speed < 0),
+                                                button ("Normal", 71, true, s.speed == 0),
+                                                button ("Double-time", 72, true, s.speed > 0) } });
+            }
             Line tr { "Transpose" };
             tr.items = { button (juce::String::fromUTF8 ("\xe2\x88\x92"), 312 + s.semitones - 1, s.semitones > -12),
                          label (s.transposeText),

@@ -49,6 +49,7 @@ struct LiveSet
         double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
         SampleShape shape;             // trim, fades and gain (Edit sample...)
         double beats = 0.0;            // > 0: it follows the tempo, lasting this many beats at any BPM
+        int speed = 0;                 // while it follows the tempo: -1 half-time, +1 double-time (already in 'beats')
         int semitones = 0;             // transposed up or down, keeping its length
         int keyRoot = -1;              // its key as recorded (0 = C ... 11 = B), set in its menu; -1 = read from its name
         bool keyMinor = false;

@@ -495,6 +495,23 @@ namespace FxSelfTest
                        && back.masterInsert.name == "Limiter" && back.rows[1].insert.isEmpty() && back.inputs[0].insertXml.isEmpty(),
                    "A set keeps its Space settings and the plug-ins on a group and the master");
 
+            // A channel's speed (half-time) comes back with the set; a loop that doesn't follow the tempo has none.
+            {
+                auto withSpeed = LiveSet::makeDefault();
+                LiveSet::Slot half, plain;
+                half.file = folder.getChildFile ("Chords 90bpm.wav");
+                half.beats = 32.0;
+                half.speed = -1;
+                plain.file = folder.getChildFile ("Pad.wav");
+                plain.speed = -1;   // ignored: it doesn't follow the tempo
+                withSpeed.rows[0].slots = { half, plain };
+                LiveSet loaded;
+                loaded.loadFromXml (*withSpeed.toXml (folder), folder);
+                const auto& ls = loaded.rows[0].slots;
+                check (ls.size() == 2 && ls[0].speed == -1 && std::abs (ls[0].beats - 32.0) < 1.0e-9 && ls[1].speed == 0,
+                       "A half-time channel stays half-time when the set is opened again");
+            }
+
             // Scenes and the time signature come back with the set.
             {
                 LiveSet withScenes = LiveSet::makeDefault();

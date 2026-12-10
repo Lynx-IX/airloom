@@ -474,6 +474,9 @@ private:
     // Following the tempo: 'base' as the slot plays it at the current BPM (stretched to its beats,
     // in the background the first time), then 'then' on the message thread.
     static bool followsTempo (const Slot& s)   { return s.beats > 0.0 && ! s.oneShot; }
+    // How many times as many beats a loop lasts at a speed: half-time twice as many, double-time half.
+    static double speedFactor (int speed)      { return speed < 0 ? 2.0 : speed > 0 ? 0.5 : 1.0; }
+    void setSpeed (Row& row, Slot& slot, int speed);   // -1 half-time, 0 normal, +1 double-time
     static bool playsProcessed (const Slot& s)   { return followsTempo (s) || s.semitones != 0; }   // stretched or transposed
     void setTranspose (Slot& slot, int semitones);
     // Chop to pads: a new group of one-shots, each a piece of this channel's sample - cut at its

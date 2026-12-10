@@ -746,6 +746,9 @@ background a moment after the tempo settles, so playing it costs no more than an
 - **Samples** keep their own tempo until you choose **Follow the tempo** on a channel's card: its length in bars comes
   from a BPM in its file name, or else the nearest whole number of bars at the current tempo. Choose it again to
   turn it off. One-shots always play as they are.
+- **Speed** (a channel's card, or its menu): *Half-time* plays a loop at half speed - it lasts twice the beats - and
+  *Double-time* at twice the speed, both at the same pitch and in time with the set. A loop that doesn't follow the
+  tempo yet starts to. *Normal* puts it back. Saved with the set.
 - **Overdubbing** a stretched loop makes the stretched version its audio first, so what you play lines up with what
   you hear. It still follows the tempo afterwards.
 - Stretching works best within about 20% of a loop's own tempo; much further, drums soften and pads smear.

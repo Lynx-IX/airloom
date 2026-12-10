@@ -4548,6 +4548,11 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
     if (tempoOut != nullptr)
         *tempoOut = tempo;
     m.addItem (61, "Follow the tempo (stretch to the BPM)", hasFile && ! s.oneShot, followsTempo (s));
+    juce::PopupMenu speed;
+    speed.addItem (70, "Half-time (half speed, same pitch)", true, followsTempo (s) && s.speed < 0);
+    speed.addItem (71, "Normal", true, ! followsTempo (s) || s.speed == 0);
+    speed.addItem (72, "Double-time (twice the speed, same pitch)", true, followsTempo (s) && s.speed > 0);
+    m.addSubMenu ("Speed", speed, hasFile && ! s.oneShot);
     // Transpose: to real keys when its key is known, else (and always, in a submenu) by semitones.
     juce::String keyFrom;
     const auto key = keyOf (r, s, &keyFrom);
@@ -4723,6 +4728,7 @@ ChannelPanel::State MainComponent::channelPanelState (int row, int slot)
     st.oneShot = s.oneShot;
     st.reverse = s.reverse;
     st.follows = followsTempo (s);
+    st.speed = followsTempo (s) ? s.speed : 0;
     st.shaped = s.shape.isSet();
     st.playing = s.playing;
     st.canUndoDub = s.undoClip != nullptr;
@@ -4981,6 +4987,12 @@ void MainComponent::channelChoice (int row, int slot, int choice, const std::vec
             if (sl.id == overdubSlotId)
                 stopOverdubbing();
             setFollowsTempo (rw, sl, ! followsTempo (sl));
+            return;
+        }
+
+        if (choice >= 70 && choice <= 72)
+        {
+            setSpeed (rw, sl, choice - 71);
             return;
         }
 
@@ -7038,11 +7050,47 @@ void MainComponent::setTranspose (Slot& slot, int semitones)
     saveSession();
 }
 
+// Half-time plays the loop at half speed (it lasts twice the beats), double-time at twice the speed;
+// either way at the same pitch and in time with the set. A loop that doesn't follow the tempo yet
+// starts to, so its speed can follow the BPM.
+void MainComponent::setSpeed (Row& row, Slot& slot, int speed)
+{
+    speed = juce::jlimit (-1, 1, speed);
+    if (slot.file == juce::File() || slot.oneShot)
+        return;
+    if (slot.id == overdubSlotId)
+        stopOverdubbing();
+    const auto name = slot.label.isNotEmpty() ? slot.label : slot.file.getFileNameWithoutExtension();
+    const auto said = speed < 0 ? " plays half-time" : speed > 0 ? " plays double-time" : " plays at its normal speed";
+
+    if (! followsTempo (slot))
+    {
+        if (speed == 0)
+            return;
+        slot.speed = speed;
+        setFollowsTempo (row, slot, true);   // works out its beats, then the speed applies
+        infoMessage = name + said + " (and follows the tempo)";
+        return;
+    }
+
+    slot.beats = juce::jmax (0.5, slot.beats * speedFactor (speed) / speedFactor (slot.speed));
+    slot.speed = speed;
+    withClip (slot, [this, id = slot.id] (LoopClipPtr base)
+    {
+        if (auto [r, s] = liveSet.findSlot (id); s != nullptr && base != nullptr)
+            swapPlayingClip (*r, *s, base);
+    });
+    infoMessage = name + said;
+    updateRowViews();
+    saveSession();
+}
+
 void MainComponent::setFollowsTempo (Row& row, Slot& slot, bool follow)
 {
     if (! follow)
     {
         slot.beats = 0.0;
+        slot.speed = 0;
         withClip (slot, [this, id = slot.id] (LoopClipPtr base)
         {
             if (auto [r, s] = liveSet.findSlot (id); s != nullptr && base != nullptr)
@@ -7070,13 +7118,13 @@ void MainComponent::setFollowsTempo (Row& row, Slot& slot, bool follow)
             const auto fit = TempoGuess::nearest (seconds, liveSet.bpm, liveSet.beatsPerBar);
             beats = fit.bars > 0 ? (double) (fit.bars * liveSet.beatsPerBar) : std::round (seconds * liveSet.bpm / 60.0);
         }
-        s->beats = juce::jmax (1.0, beats);
+        s->beats = juce::jmax (1.0, beats) * speedFactor (s->speed);
         swapPlayingClip (*r, *s, base);
         const auto bars = s->beats / liveSet.beatsPerBar;
         infoMessage = (s->label.isNotEmpty() ? s->label : s->file.getFileNameWithoutExtension()) + " follows the tempo: "
                     + (std::abs (bars - std::round (bars)) < 0.01 ? juce::String ((int) std::round (bars)) + (bars == 1.0 ? " bar" : " bars")
                                                                   : juce::String ((int) s->beats) + " beats")
-                    + " at any BPM";
+                    + " at any BPM" + (s->speed < 0 ? ", half-time" : s->speed > 0 ? ", double-time" : "");
         updateRowViews();
         saveSession();
     });
