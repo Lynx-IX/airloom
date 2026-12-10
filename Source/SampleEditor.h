@@ -197,16 +197,19 @@ public:
                            .withWidth (juce::jmax (3.0f, (float) (viewLength / length) * bar.getWidth())));
         }
 
-        // Beat lines for loops, from the trim's start.
+        // Beat lines for loops, from the trim's start - held where they were while the start is
+        // dragged, so they don't slide under the cut (they count from the new start once it's let go).
+        const double g0 = gridFrom >= 0.0 ? gridFrom : s0;
         if (loop && beat > 0.0)
-            for (int n = juce::jmax (1, (int) std::floor ((viewStart - s0) / beat)); s0 + n * beat < juce::jmin (length, viewStart + viewLength); ++n)
+            for (int n = (int) std::floor ((juce::jmax (viewStart, s0) - g0) / beat); g0 + n * beat < juce::jmin (length, viewStart + viewLength); ++n)
             {
-                if (s0 + n * beat < viewStart)
+                const double t = g0 + n * beat;
+                if (t < viewStart || t <= s0 + 1.0e-6)
                     continue;
-                const float x = xAt (s0 + n * beat);
+                const float x = xAt (t);
                 g.setColour (Theme::panelEdge.withAlpha (n % barBeats == 0 ? 0.9f : 0.4f));
                 g.fillRect (x, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
-                if (n % barBeats == 0)   // bar numbers, counted from the trim's start
+                if (n % barBeats == 0 && n >= 0)   // bar numbers, counted from the trim's start
                 {
                     g.setColour (colour.withAlpha (0.8f));
                     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
@@ -311,6 +314,7 @@ public:
         dragging = handleAt (e.position);
         if (dragging == Handle::start || dragging == Handle::end)
             lastHandle = dragging;
+        gridFrom = dragging == Handle::start ? shape.start : -1.0;
         panFrom = viewStart;
         grabKeyboardFocus();
         repaint();
@@ -398,6 +402,7 @@ public:
 
     void mouseUp (const juce::MouseEvent&) override
     {
+        gridFrom = -1.0;
         if (dragging != Handle::none)
         {
             dragging = Handle::none;
@@ -680,6 +685,7 @@ private:
     juce::Rectangle<int> titleArea, hintArea, wave, ruler;
     SampleShape cuedShape;                   // the shape the CUE preview was made with
     double needle = -1.0, cueNeedle = -1.0;  // where they're playing, in seconds (< 0: not)
+    double gridFrom = -1.0;                  // while the start is dragged: where the beat lines count from
     std::vector<float> peaks, lows;          // per pixel of the view: highest and lowest
     std::vector<float> overviewHigh, overviewLow;
     static constexpr int overviewBlock = 256;

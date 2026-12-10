@@ -2345,6 +2345,34 @@ namespace FxSelfTest
             juce::FileOutputStream zoomedOut (zoomedFile);
             check (zoomedOut.openedOk() && juce::PNGImageFormat().writeImageToStream (zoomed, zoomedOut),
                    "Zoomed sample editor drawn to " + zoomedFile.getFullPathName());
+
+            // Dragging the start: the beat lines stay where they were until it's let go.
+            SampleEditor dragged ("Drag test", std::make_shared<const LoopClip> (tone), {}, Theme::rowColour (1), true, 60.0 / 72.0, 4);
+            dragged.setBounds (0, 0, 760, 322);
+            auto mouse = [&dragged] (float x, float downX)
+            {
+                return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { x, 160.0f }, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                         &dragged, &dragged, juce::Time::getCurrentTime(), { downX, 160.0f },
+                                         juce::Time::getCurrentTime(), 1, x != downX);
+            };
+            const float grab = dragged.xAtTime (0.0) + 1.0f, to = dragged.xAtTime (0.5);
+            dragged.mouseDown (mouse (grab, grab));
+            dragged.mouseDrag (mouse (to, grab));
+            const auto midDrag = dragged.createComponentSnapshot (dragged.getLocalBounds());
+            const bool moved = dragged.getShape().start > 0.45;
+            dragged.mouseUp (mouse (to, grab));
+            const auto letGo = dragged.createComponentSnapshot (dragged.getLocalBounds());
+            juce::Image both (juce::Image::ARGB, 760, 644, true);
+            {
+                juce::Graphics bg (both);
+                bg.drawImageAt (midDrag, 0, 0);
+                bg.drawImageAt (letGo, 0, 322);
+            }
+            const auto dragFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-sample-editor-drag.png");
+            dragFile.deleteFile();
+            juce::FileOutputStream dragOut (dragFile);
+            check (moved && dragOut.openedOk() && juce::PNGImageFormat().writeImageToStream (both, dragOut),
+                   "Dragging the start moves the cut (drawn mid-drag and let go to " + dragFile.getFullPathName() + ")");
         }
 
         // ---- Several armed sources record at once, each on its own track ----

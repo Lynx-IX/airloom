@@ -140,7 +140,8 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   zoomed in), and loops show bar numbers at their bar lines. While the channel plays, a white **needle** moves across
   the waveform with its time beside it - a loop as it goes round, stretched to the tempo or not, and a one-shot from
   when it's fired - and the **CUE** preview has an orange one. Play it, watch where the hit you want falls, and put the
-  cut there.
+  cut there. The beat lines count from the start of the trim; while you drag the start they stay where they were, so
+  only the cut moves, and they count from the new start once you let go.
 - **Reverse:** a channel's card > **Play reversed** flips the sample (it crossfades over if playing). The channel
   shows `REV`. Works with smooth loop points and overdubs; recorded files stay forwards on disk.
 - **Samples that aren't cut as loops:** right-click the channel name > **Smooth loop point** and pick a blend time
