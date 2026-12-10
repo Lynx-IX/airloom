@@ -5,7 +5,7 @@
 
 // Dark, high-contrast palettes meant to be readable at a glance on a dim stage.
 // Surfaces step up in brightness: background < panel < raised < panelEdge.
-// The colours below are the current theme's; switchTo() changes them (Set > Theme).
+// The colours below are the current theme's; switchTo() changes them (Settings > Look).
 namespace Theme
 {
     struct Palette

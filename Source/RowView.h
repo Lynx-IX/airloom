@@ -96,6 +96,9 @@ public:
             c->setWantsKeyboardFocus (false);
     }
 
+    // Half-time (-1) or double-time (+1) shows as a tag beside REV and ~.
+    void setSpeed (int newSpeed)   { if (newSpeed != speed) { speed = newSpeed; repaint(); } }
+
     void setContent (const juce::String& newLabel, bool isOneShot, bool isSmoothed, bool isReversed, bool hasFx,
                      State newState, double volumeDb, juce::Colour colour)
     {
@@ -204,6 +207,8 @@ public:
         if (oneShot)               tags.add ("1x");
         if (reversed)              tags.add ("REV");
         if (smoothed && ! oneShot) tags.add ("~");
+        if (speed < 0)             tags.add ("1/2x");   // half-time
+        if (speed > 0)             tags.add ("2x");     // double-time
 
         auto top = nameArea;
         if (! tags.isEmpty())
@@ -294,6 +299,7 @@ private:
 
     juce::String label;
     bool oneShot = false, smoothed = false, reversed = false, midiAssigned = false, compact = false;
+    int speed = 0;
     bool blinkOn = false;   // the current half of a cued channel's blink
     bool dubWaiting = false, overdubbing = false;
     State state = State::empty;
@@ -442,6 +448,7 @@ public:
             cards[i]->slotId = slot.id;
             cards[i]->setContent (label, slot.oneShot, slot.smoothSeconds > 0.0, slot.reverse, slot.fx.isActive(),
                                   state, slot.volumeDb, colour);
+            cards[i]->setSpeed (slot.beats > 0.0 && ! slot.oneShot ? slot.speed : 0);
         }
     }
 

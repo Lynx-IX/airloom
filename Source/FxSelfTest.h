@@ -1707,6 +1707,7 @@ namespace FxSelfTest
             dubbing.setDubState (true, true);
             waiting.setContent ("Rain", false, false, false, true, St::cuedStart, -6.0, colour);
             waiting.setDubState (true, false);
+            waiting.setSpeed (-1);   // half-time: tagged 1/2x
             oneShot.setContent ("Thunder", true, false, false, false, St::idle, 0.0, colour);
 
             auto dubOf = [] (ChannelCard& card) -> juce::Component*

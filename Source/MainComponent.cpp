@@ -233,7 +233,7 @@ MainComponent::MainComponent()
     masterFxButton.onClick = [this] { showInsertMenu ("master", masterFxButton); };
     addAndMakeVisible (performButton);
     performButton.setWantsKeyboardFocus (false);
-    performButton.setTooltip ("Beat repeat, a filter sweep and a wash on the whole mix, and groups ducking on the beat");
+    performButton.setTooltip ("Beat repeat, a filter sweep and a wash - on the whole mix, a group or one channel - and ducking");
     performButton.onClick = [this] { showPerformPanel(); };
     updateMasterButtons();
 
@@ -276,6 +276,10 @@ MainComponent::MainComponent()
     Icons::set (setButton, "folder");
     settingsButton.onClick = [this] { showSettings(); };
     Icons::set (settingsButton, "settings");
+    addAndMakeVisible (helpButton);
+    helpButton.setWantsKeyboardFocus (false);
+    helpButton.setTooltip ("Help: the manual (F1), the welcome screen, free instruments, and a note to the developer (F9)");
+    helpButton.onClick = [this] { showHelpMenu(); };
 
     // A newer Airloom: the button shows up at the top; it opens the shop page to download it.
     addChildComponent (updateButton);
@@ -386,9 +390,9 @@ MainComponent::MainComponent()
     mainClick.setLevel ((float) settings.getUserSettings()->getDoubleValue ("mainClickLevel", 0.5));
 
     addAndMakeVisible (loopStartBox);
-    loopStartBox.addItem ("Start: now", 1);
-    loopStartBox.addItem ("Start: beat", 2);
-    loopStartBox.addItem ("Start: bar", 3);
+    loopStartBox.addItem ("Loops in: now", 1);
+    loopStartBox.addItem ("Loops in: beat", 2);
+    loopStartBox.addItem ("Loops in: bar", 3);
     loopStartBox.setWantsKeyboardFocus (false);
     loopStartBox.setTooltip ("When a loop you press comes in: straight away, or on the next beat or bar at the BPM, "
                              "in time with the loops already playing");
@@ -1386,37 +1390,14 @@ void MainComponent::showSetMenu()
     m.addSeparator();
     m.addItem (5, "Show set folder", saved);
     m.addItem (11, "Show backups", saved && liveSet.getFolder().getChildFile ("Backups").isDirectory());
-    m.addSeparator();
-    m.addItem (6, "Zoom in   (Ctrl +)");
-    m.addItem (7, "Zoom out   (Ctrl -)");
-    m.addItem (8, "Actual size   (Ctrl 0)");
-    m.addItem (14, "Rearrange groups to fit the window", true, liveSet.layoutWidth == 0);
-    m.addItem (15, "Settings...   (Ctrl ,)");
-    m.addSeparator();
-    m.addItem (16, "Manual   (F1)");
-    m.addItem (17, "Welcome screen");
-    m.addItem (21, "Send a note to the developer   (F9)");
-    m.addItem (22, "Free instruments...");
-
-    juce::PopupMenu themes;
-    for (int i = 0; i < Theme::numPalettes; ++i)
-        themes.addItem (200 + i, Theme::palettes[i].name, true, i == Theme::currentPalette);
-    m.addSubMenu ("Theme", themes);
+    // Zoom, theme and layout are in Settings > Look and Layout; the manual and the rest under ?.
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&setButton), [this] (int r)
     {
-        const float scale = juce::Desktop::getInstance().getGlobalScaleFactor();
-
         if (r == 1) newSet();
         if (r == 2) openSet();
         if (r == 10) renameSet();
         if (r == 12) undo();
-        if (r == 15) showSettings();
-        if (r == 16) showHelp();
-        if (r == 17) showWelcome();
-        if (r == 21) showFeedback();
-        if (r == 22) showFreeInstruments();
-        if (r == 14) setRearrangeToFit (liveSet.layoutWidth > 0);
         if (r == 13) redo();
         if (r == 11) liveSet.getFolder().getChildFile ("Backups").revealToUser();
         if (r == 18) findMissingSamples();
@@ -1435,10 +1416,24 @@ void MainComponent::showSetMenu()
         if (r == 4) saveSet (true);
         if (r == 5) liveSet.file.revealToUser();
         if (r == 9) exportPack();
-        if (r == 6) setZoom (scale + 0.1f);
-        if (r == 7) setZoom (scale - 0.1f);
-        if (r == 8) setZoom (1.0f);
-        if (r >= 200 && r < 200 + Theme::numPalettes) setTheme (r - 200);
+    });
+}
+
+void MainComponent::showHelpMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Manual   (F1)");
+    m.addItem (2, "Welcome screen");
+    m.addSeparator();
+    m.addItem (3, "Free instruments...");
+    m.addSeparator();
+    m.addItem (4, "Send a note to the developer   (F9)");
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&helpButton), [this] (int r)
+    {
+        if (r == 1) showHelp();
+        if (r == 2) showWelcome();
+        if (r == 3) showFreeInstruments();
+        if (r == 4) showFeedback();
     });
 }
 
@@ -10219,7 +10214,7 @@ void MainComponent::paint (juce::Graphics& g)
 
         g.setColour (Theme::textDim);
         g.setFont (Theme::heading (9.5f, 0.12f));
-        g.drawText ("SET", area.removeFromLeft (34.0f), juce::Justification::centred);
+        g.drawText ("TIMER", area.removeFromLeft (48.0f), juce::Justification::centred);
 
         g.setColour (setTimerRunning ? Theme::accent : started ? Theme::warn : Theme::textDim);
         g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
@@ -10301,7 +10296,9 @@ void MainComponent::resized()
     auto area = getLocalBounds().reduced (16);
 
     headerArea = area.removeFromTop (36);
-    settingsButton.setBounds (headerArea.removeFromRight (140).reduced (0, 2));
+    helpButton.setBounds (headerArea.removeFromRight (40).reduced (0, 2));
+    headerArea.removeFromRight (8);
+    settingsButton.setBounds (headerArea.removeFromRight (120).reduced (0, 2));
     headerArea.removeFromRight (8);
     if (updateButton.isVisible())
     {
@@ -10335,10 +10332,17 @@ void MainComponent::resized()
     stopAllButton.setBounds (bottom.removeFromLeft (narrow ? 110 : 150));
     bottom.removeFromLeft (10);
     freezeButton.setBounds (bottom.removeFromLeft (narrow ? 90 : 110).withSizeKeepingCentre (narrow ? 90 : 110, 40));
+    // PERFORM beside FREEZE: the moves for playing live. A window too narrow for it keeps it under the master.
+    performInBottomBar = bottom.getWidth() >= 1300;
+    if (performInBottomBar)
+    {
+        bottom.removeFromLeft (10);
+        performButton.setBounds (bottom.removeFromLeft (narrow ? 96 : 110).withSizeKeepingCentre (narrow ? 96 : 110, 40));
+    }
     bottom.removeFromLeft (gap);
     auto controls = bottom.withSizeKeepingCentre (bottom.getWidth(), 40);
 
-    auto tempo = controls.removeFromRight (narrow ? 510 : 640);
+    auto tempo = controls.removeFromRight (narrow ? 534 : 664);
     const int tempoGap = narrow ? 6 : 8;
     tapButton.setBounds (tempo.removeFromRight (narrow ? 56 : 64));
     tempo.removeFromRight (tempoGap);
@@ -10346,7 +10350,7 @@ void MainComponent::resized()
     tempo.removeFromRight (tempoGap);
     syncButton.setBounds (tempo.removeFromRight (narrow ? 58 : 64));
     tempo.removeFromRight (tempoGap);
-    loopStartBox.setBounds (tempo.removeFromRight (narrow ? 104 : 112).reduced (0, 4));
+    loopStartBox.setBounds (tempo.removeFromRight (narrow ? 128 : 136).reduced (0, 4));
     tempo.removeFromRight (tempoGap);
     bpmSlider.setBounds (tempo.removeFromRight (narrow ? 88 : 110));
     tempo.removeFromRight (narrow ? 8 : 12);
@@ -10355,19 +10359,20 @@ void MainComponent::resized()
     bpmLabel.setBounds (tempo);
     controls.removeFromRight (narrow ? 12 : 24);
 
-    auto fade = controls.removeFromRight (narrow ? 200 : 280);
+    auto fade = controls.removeFromRight (narrow ? 176 : 280);
     fadeTimeLabel.setBounds (fade.removeFromLeft (narrow ? 64 : 76));
     fadeTimeSlider.setBounds (fade);
     controls.removeFromRight (gap);
 
     // The looper's buttons sit centred between FREEZE and the fade time, with its
     // status text trailing to the right (moved left if that text would be squeezed).
-    const int centredX = (freezeButton.getRight() + controls.getRight()) / 2 - LooperBar::buttonsWidth / 2;
+    const int leftEdge = performInBottomBar ? performButton.getRight() : freezeButton.getRight();
+    const int centredX = (leftEdge + controls.getRight()) / 2 - LooperBar::buttonsWidth / 2;
     const int looperX = juce::jlimit (controls.getX(), juce::jmax (controls.getX(), controls.getRight() - LooperBar::buttonsWidth - 160), centredX);
     const int looperWidth = juce::jmin (640, controls.getRight() - looperX);
     looperBar.setBounds (controls.withX (looperX).withWidth (looperWidth));
 
-    transportDividers = { (freezeButton.getRight() + looperBar.getX()) / 2,
+    transportDividers = { (leftEdge + looperBar.getX()) / 2,
                           fadeTimeLabel.getX() - gap / 2,
                           (fadeTimeSlider.getRight() + (bpmLabel.isVisible() ? bpmLabel.getX() : beatIndicator.getX())) / 2 };
 
@@ -10381,8 +10386,11 @@ void MainComponent::resized()
         auto masterColumn = area.removeFromRight (110);
         muteButton.setBounds (masterColumn.removeFromBottom (44));
         masterColumn.removeFromBottom (8);
-        performButton.setBounds (masterColumn.removeFromBottom (36));
-        masterColumn.removeFromBottom (8);
+        if (! performInBottomBar)
+        {
+            performButton.setBounds (masterColumn.removeFromBottom (36));
+            masterColumn.removeFromBottom (8);
+        }
         masterStrip.setBounds (masterColumn);
     }
     area.removeFromRight (16);

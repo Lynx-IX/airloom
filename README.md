@@ -80,7 +80,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 - **Groups** (loop, input and instrument groups) can go anywhere: **drag a group by its name** and drop it - an
   outline shows where it lands, and it stays exactly there. Near another group's edge it snaps to it: beside it or
   below it, tops or sides lined up. Groups never overlap: one dropped onto another (or that grows into the next)
-  pushes just the group in the way down. **Set > Rearrange groups to fit the window** (on by default) slides groups
+  pushes just the group in the way down. **Settings > Layout > Rearrange groups to fit the window** (on by default) slides groups
   in and wraps channels when the window gets narrower; turn it off to keep the layout exactly as it is at the
   current size - a smaller window then scrolls sideways instead of moving anything (saved with the set). Collapsing a group pulls the groups under it up to close the space;
   expanding it pushes them back where they were. Drag
@@ -111,7 +111,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 - **PLAY / STOP** fades a loop in or out over the **Fade time**. Loops in the same group play together.
 - **XF** (auto crossfade) fades that channel in while every other loop in the group fades out over the fade time.
 - **Switch groups** (group menu > *Switch: one loop at a time*): PLAY brings a loop straight in - no fade - on the next
-  beat or bar (as **Start** says), from its top, and every other loop in the group stops at that same moment. Put a
+  beat or bar (as **Loops in** says), from its top, and every other loop in the group stops at that same moment. Put a
   sustained chord in each channel and play chord progressions, or a drum part per song section and move between them.
   Pressing the loop that's playing stops it on the next beat or bar. One-shots in the group play as usual. A Switch
   group shows **SWITCH** under its name.
@@ -152,9 +152,9 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
 - **Muted** strips and groups read **MUTED** on a grey key and fade back (a muted group's channels fade with it), so
   what's live stands out. Red is kept for recording, STOP ALL and MUTE OUT. Buttons stay quiet until they're on. A playing channel lights up in its group's
   colour; amber means fading in or loading.
-- The window resizes freely. **Ctrl +** / **Ctrl -** zoom the whole interface, **Ctrl 0** resets (also in the Set
-  menu); the zoom is remembered.
-- **Set > Theme** changes the colours straight away: **Graphite** (the original), **Midnight** (blue), **Ember** (warm),
+- The window resizes freely. **Ctrl +** / **Ctrl -** zoom the whole interface, **Ctrl 0** resets (also in Settings > Look);
+  the zoom is remembered.
+- **Settings > Look > Theme** changes the colours straight away: **Graphite** (the original), **Midnight** (blue), **Ember** (warm),
   **Forest** (green), **Night** (dimmer everything, for a dark room) and **High contrast** (brighter text and edges, for
   bright stage light or daylight). Each theme has its own take on the 16 group colours - cooler in Midnight, warmer in
   Ember, softer in Forest, dimmer in Night, stronger in High contrast - but each keeps its hue, so a group is still
@@ -277,7 +277,7 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
 
 ### Free instruments
 
-No instruments yet, or want more? **Set > Free instruments** (also in the + menu on an instrument group, and a tick box
+No instruments yet, or want more? **? > Free instruments** (the **?** button at the top right; also in the + menu on an instrument group, and a tick box
 in Airloom's setup) offers free instruments, kept out of Airloom's own download so you only get the ones you want:
 
 - **Surge XT** by the Surge Synth Team, **Odin 2** by TheWaveWarden and **Dexed** by Pascal Gauthier and contributors:
@@ -335,7 +335,7 @@ Press **1ST NOTE** (next to the loop length in the bottom bar) and REC no longer
 it waits - *WAITING FOR THE FIRST NOTE* - until you play, then records from there. You come in when you're ready.
 
 - **In time with the loops:** with loops playing, the new loop starts on the bar line nearest your first note (with
-  *Start: beat*, the nearest beat). Come in a little late and the loop still starts on the 1; come in a little early -
+  *Loops in: beat*, the nearest beat). Come in a little late and the loop still starts on the 1; come in a little early -
   up to a beat ahead, a pickup - and the loop starts on the 1 after it, with the pickup played before the 1 folded
   onto the loop's end, so it comes round again just before each downbeat. Snap to bars works as before.
 - **Nothing playing yet:** the loop starts right at your first note, and (with *Free length*) sets the tempo.
@@ -344,7 +344,7 @@ it waits - *WAITING FOR THE FIRST NOTE* - until you play, then records from ther
 
 ## Set timer
 
-The **SET** clock in the header shows how long the set has been going: **START** begins it, **STOP** pauses it
+The **TIMER** clock in the header shows how long the set has been going: **START** begins it, **STOP** pauses it
 (START carries on), right-click resets it. Teal while running, amber while paused.
 
 ## Recording the set
@@ -356,7 +356,7 @@ about 1 GB an hour at 48 kHz.
 
 ## Starting loops in time
 
-**Start: now / beat / bar** (next to SYNC) sets when a loop you press comes in. On *beat* or *bar* it waits for the
+**Loops in: now / beat / bar** (next to SYNC) sets when a loop you press comes in. On *beat* or *bar* it waits for the
 next beat or bar at the BPM, counted from the loops already playing, so it lands in time with them - and in a
 crossfade the old loop starts fading at that same moment. A press just after the beat (within 50 ms) still counts as
 on it. With nothing playing, a loop starts straight away and the beat grid starts with it. TAP and SYNC also reset
@@ -384,7 +384,7 @@ or goes with its mix fading, so reverbs and delays arrive and leave smoothly. Sc
 leave effects alone until they're saved again (with *keep changes* on, leaving the scene does it). The **SCENES**
 strip above the groups holds them. Set up a mix and press **+ SCENE** to save it; press a scene to move there.
 
-- Recalling a scene **morphs**: loops it doesn't use fade out, loops it does fade in (on the beat or bar, if **Start**
+- Recalling a scene **morphs**: loops it doesn't use fade out, loops it does fade in (on the beat or bar, if **Loops in**
   says so), and faders glide to their places over the scene's **morph time** (default: the fade time when it was
   saved). A bar along the scene's button shows the morph's progress; groups the scene mutes go quiet at the end.
 - A scene **keeps what you change while you're in it**: start a loop or move a fader, go to another scene, and coming
@@ -423,13 +423,13 @@ setting the tempo, synced "1 bar" delays and an Akai Fire's PLAY light. In 6/8 a
 
 ## Recording in time
 
-With **Start** on *beat* or *bar*, REC doesn't start straight away: it counts you in to the next bar line at least a
+With **Loops in** on *beat* or *bar*, REC doesn't start straight away: it counts you in to the next bar line at least a
 beat away (with nothing playing, one whole bar from the press). The beat lights go red and count the bar, the looper
 says how many beats are left (an Akai Fire's REC button blinks too) - start playing on the next 1. The count also shows
 **big in the middle of the window** (1, 2, 3, 4 - the last one red, "play on the next 1"), then **REC** for the first
 beat of the recording. Press REC again during
 the count-in to call it off. Recordings then start exactly on the bar, allowing for the interface's delay, so they
-sit on the same grid as the loops already playing. With **Start: now**, REC starts the moment you press it, as before.
+sit on the same grid as the loops already playing. With **Loops in: now**, REC starts the moment you press it, as before.
 
 The **first loop** you record in *Free length* with nothing else playing sets the tempo: the BPM becomes the one that
 fits a whole number of bars into it (the nearest to the BPM you had), and the beat grid starts with it. Everything
@@ -480,7 +480,7 @@ apart again over time, so press SYNC whenever they need it.
 
 ## On stage: cues, mute, CPU and the interface
 
-- **CUED:** with **Start** on *beat* or *bar*, a loop you press waits for its moment - its PLAY button blinks amber and
+- **CUED:** with **Loops in** on *beat* or *bar*, a loop you press waits for its moment - its PLAY button blinks amber and
   says **CUED** until it comes in (press again to cancel). Stopping one waits for the beat too: it blinks in its
   colour until it stops. A controller button that can light up blinks the same way, so you can tell without looking at
   the screen.
@@ -506,7 +506,7 @@ starts off when Airloom opens. (For a click only you hear, use the headphones cu
 
 ## Perform: beat repeat, filter, wash and ducking
 
-**PERFORM** (under the master fader) opens moves for playing live. **PERFORM on** at the top picks what the beat
+**PERFORM** (beside FREEZE in the bottom bar; under the master fader in a narrow window) opens moves for playing live. **PERFORM on** at the top picks what the beat
 repeat, filter and wash act on: the whole mix (*Master*), one group, or one channel - beat-repeat only the drums,
 filter only the chords. Each keeps its own filter and wash while you move to another. A group's menu and a channel's
 card (*PERFORM on this channel...*) open the panel already on it. A Fire's PERFORM page and knobs act on whatever is
@@ -570,9 +570,9 @@ saved automatically, so the app reopens exactly where you left off.
   learn prompts and MIDI devices, and at its right end shows what's busy (samples or an instrument loading, a set
   being packed). Dialogs (rename, confirm) highlight the button Enter presses.
 - **Finding things:** every channel, group and input or instrument strip has a small **...** button (top right)
-  that opens its options - the same menu as right-clicking its name. **F1** (or Set > Manual) opens
-  this manual inside Airloom; Set > Welcome screen shows the first-run welcome again.
-- **Settings** (the header button, Set > Settings, or **Ctrl ,**) has three tabs: **Audio** (the interface, buffer
+  that opens its options - the same menu as right-clicking its name. **F1** (or the **?** button at the
+  top right > Manual) opens this manual inside Airloom; **?** > Welcome screen shows the first-run welcome again.
+- **Settings** (the header button, or **Ctrl ,**) has these tabs: **Audio** (the interface, buffer
   size, inputs), **Look** (theme, zoom, and "Show up in screen capture" for OBS Window Capture) and **Layout** (rearranging groups to fit the window, folding the LIVE dock
   and the samples list). The window remembers its size, place and whether it was maximised.
 - **Shortcuts:** Ctrl S save (Ctrl Shift S save as a new folder), Ctrl O open, Ctrl N new set, Ctrl Z / Ctrl Y undo and
@@ -690,7 +690,7 @@ on either changes both. Keep pressing to go back to *on its own*. The positions 
 
 ## Telling the developer (F9)
 
-Something not working, confusing, or not doing what you want? Press **F9** (or **Set > Send a note to the developer**),
+Something not working, confusing, or not doing what you want? Press **F9** (or **? > Send a note to the developer**),
 say what you did and what happened, and press Send. It goes to the developer's Discord with a picture of the window
 (untick it if you'd rather not) and the details that help: Airloom's version, Windows, the audio interface and its
 settings, CPU and memory, the set's name and the last crash if there was one in the last two days - never samples or

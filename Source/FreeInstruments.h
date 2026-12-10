@@ -4,7 +4,7 @@
 #include "Theme.h"
 
 // Free instruments, kept out of Airloom's own download so nobody pays for space they don't want.
-// Set > Free instruments (or the instrument menus, or the tick box in Airloom's setup) offers them:
+// ? > Free instruments (or the instrument menus, or the tick box in Airloom's setup) offers them:
 //  - Surge XT, Odin 2 and Dexed are open source (GPLv3). Airloom fetches each one's own installer
 //    from its official GitHub releases (the latest version), checks it, and starts it: the
 //    installer asks before it installs anything, as usual.

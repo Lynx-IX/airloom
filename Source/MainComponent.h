@@ -96,7 +96,7 @@ private:
     void styleDialog (juce::AlertWindow& w);
     void showHelp();
     void showFeedback();   // F9: a note to the developer (Feedback.h)
-    void showFreeInstruments (bool installAll = false);   // Set > Free instruments (FreeInstruments.h)
+    void showFreeInstruments (bool installAll = false);   // ? > Free instruments (FreeInstruments.h)
     double lastFeedbackSent = 0.0;
     void showWelcome();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -729,7 +729,9 @@ private:
     SetRecorder setRecorder;
     void toggleSetRecording();
     void updateRecordSetButton();
-    juce::TextButton setButton { "Set" }, settingsButton { "Settings" };
+    juce::TextButton setButton { "Set" }, settingsButton { "Settings" }, helpButton { "?" };
+    void showHelpMenu();   // the manual, the welcome screen, a note to the developer, free instruments
+    bool performInBottomBar = true;   // PERFORM beside FREEZE; under the master fader in a narrow window
     juce::Slider fadeTimeSlider;
     juce::Label fadeTimeLabel { {}, "Fade time" };
     RightClickable<juce::Slider> bpmSlider;
