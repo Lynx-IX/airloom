@@ -262,7 +262,14 @@ void InstrumentChannel::startPreview (std::shared_ptr<const Preview> newPreview)
             previewAt = 0;
         // A new version while playing carries on from where it was (the loop may have got shorter).
         previewAt = previewAt % preview->length;
-        previewEnded = old != nullptr;   // notes from the old version mustn't hang
+        if (old == nullptr || old->length != preview->length)
+            previewClock = previewAt;
+        // Notes from the old version mustn't hang (only its own: a key held on the keyboard sounds on).
+        if (old != nullptr)
+        {
+            endedPitches |= old->pitches;
+            previewEnded = true;
+        }
     }
     previewPos = previewAt;
 }
@@ -274,7 +281,10 @@ void InstrumentChannel::stopPreview()
         const juce::SpinLock::ScopedLockType sl (previewLock);
         old = std::exchange (preview, nullptr);
         if (old != nullptr)
+        {
+            endedPitches |= old->pitches;
             previewEnded = true;
+        }
     }
     previewPos = -1;
 }   // 'old' is freed here, on the message thread
@@ -289,18 +299,43 @@ void InstrumentChannel::audition (int note, int velocity)
 
 void InstrumentChannel::addPreviewMidi (int numSamples)
 {
+    clickFrom = -1;
     const juce::SpinLock::ScopedTryLockType sl (previewLock);
     if (! sl.isLocked())
         return;
 
+    // Notes played on the keyboard (already in 'midi'), kept with where in the loop they came.
+    if (previewRecording.load() && preview != nullptr)
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            NoteClip::Played p { previewClock + meta.samplePosition, 0, 0 };
+            if (m.isNoteOn())                                                  { p.note = m.getNoteNumber(); p.velocity = m.getVelocity(); }
+            else if (m.isNoteOff())                                            { p.note = m.getNoteNumber(); p.velocity = 0; }
+            else if (m.isController() && m.getControllerNumber() == 64)        { p.note = -1; p.velocity = m.getControllerValue(); }
+            else continue;
+            const auto scope = playedFifo.write (1);
+            if (scope.blockSize1 > 0)
+                playedNotes[(size_t) scope.startIndex1] = p;
+        }
+
     if (previewEnded.exchange (false))
     {
         for (int note = 0; note < 128; ++note)
-            midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+            if (endedPitches[(size_t) note])
+                midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+        endedPitches.reset();
         midi.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 0);
     }
     if (preview == nullptr || preview->length <= 0)
         return;
+    if (preview->click && preview->beatLength > 0.0)
+    {
+        clickFrom = previewAt;
+        clickBeat = preview->beatLength;
+        clickBar = preview->beatsPerBar;
+        clickLength = preview->length;
+    }
 
     // This block's stretch of the loop, in one or two pieces where it comes round.
     const int length = preview->length;
@@ -318,7 +353,36 @@ void InstrumentChannel::addPreviewMidi (int numSamples)
         done += n;
         previewAt = (previewAt + n) % length;
     }
+    previewClock += numSamples;
     previewPos = previewAt;
+}
+
+void InstrumentChannel::takePlayed (std::vector<NoteClip::Played>& into)
+{
+    const auto scope = playedFifo.read (playedFifo.getNumReady());
+    for (int i = 0; i < scope.blockSize1; ++i) into.push_back (playedNotes[(size_t) (scope.startIndex1 + i)]);
+    for (int i = 0; i < scope.blockSize2; ++i) into.push_back (playedNotes[(size_t) (scope.startIndex2 + i)]);
+}
+
+// A short tick on every beat of the loop, higher on the bar: to play in time while recording.
+// Straight to the speakers - never into a recording.
+void InstrumentChannel::addPreviewClick (juce::AudioBuffer<float>& out, int startSample, int numSamples)
+{
+    if (clickFrom < 0 || clickBeat <= 0.0 || clickLength <= 0)
+        return;
+    const double tick = 0.03 * sampleRate;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const int pos = (clickFrom + i) % clickLength;
+        const double beat = std::floor (pos / clickBeat);
+        const double t = pos - beat * clickBeat;
+        if (t >= tick)
+            continue;
+        const bool bar = (int) beat % juce::jmax (1, clickBar) == 0;
+        const float s = 0.22f * (float) (std::sin (juce::MathConstants<double>::twoPi * (bar ? 1500.0 : 1000.0) * t / sampleRate) * (1.0 - t / tick));
+        for (int ch = 0; ch < juce::jmin (2, out.getNumChannels()); ++ch)
+            out.addSample (ch, startSample + i, s);
+    }
 }
 
 void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample, int numSamples, juce::AudioBuffer<float>& recordBus,
@@ -423,6 +487,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
         // To the speakers, and (after the fader) to the shared Space reverb.
         for (int ch = 0; ch < juce::jmin (2, out.getNumChannels()); ++ch)
             out.addFrom (ch, startSample + done, stereo, ch, 0, n);
+        addPreviewClick (out, startSample + done, n);
         for (int ch = 0; ch < 2; ++ch)
             if (sendBus != nullptr)
             {

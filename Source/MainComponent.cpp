@@ -6331,7 +6331,10 @@ void MainComponent::showPianoRoll (int i)
     {
         if (auto* self = safe.getComponent(); self != nullptr)
             if (const int at = self->instrumentIndex (uid); at >= 0)
+            {
+                self->instrumentEngines[(size_t) at]->setPreviewRecording (false);
                 self->instrumentEngines[(size_t) at]->stopPreview();
+            }
     };
     roll->playPosition = [safe, uid]
     {
@@ -6349,6 +6352,18 @@ void MainComponent::showPianoRoll (int i)
         if (auto* self = safe.getComponent(); self != nullptr)
             if (const int at = self->instrumentIndex (uid); at >= 0)
                 self->instrumentEngines[(size_t) at]->audition (note, velocity);
+    };
+    roll->onRecord = [safe, uid] (bool on)
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            if (const int at = self->instrumentIndex (uid); at >= 0)
+                self->instrumentEngines[(size_t) at]->setPreviewRecording (on);
+    };
+    roll->takePlayed = [safe, uid] (std::vector<NoteClip::Played>& into)
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            if (const int at = self->instrumentIndex (uid); at >= 0)
+                self->instrumentEngines[(size_t) at]->takePlayed (into);
     };
     roll->onMakeSample = [safe, uid] (const NoteClip& clip)
     {
@@ -6386,6 +6401,11 @@ void MainComponent::previewNotes (const juce::String& uid, const NoteClip& clip)
     const auto length = (juce::int64) std::llround (clip.lengthBeats (liveSet.beatsPerBar) * samplesPerBeat);
     preview->length = (int) juce::jmin ((juce::int64) std::numeric_limits<int>::max(), length);
     preview->sampleRate = rate;
+    preview->click = roll != nullptr && roll->wantsClick();
+    preview->beatLength = samplesPerBeat;
+    preview->beatsPerBar = liveSet.beatsPerBar;
+    for (const auto& n : clip.notes)
+        preview->pitches.set ((size_t) juce::jlimit (0, 127, n.pitch));
     clip.addMidi (preview->events, samplesPerBeat, 0, preview->length, [] (const NoteClip::Note&) { return true; }, true, preview->length);
     engine.startPreview (std::move (preview));
     if (roll != nullptr && liveSet.instruments[(size_t) at].muted)

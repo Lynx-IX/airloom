@@ -24,6 +24,11 @@ struct NoteClip
         double end() const         { return start + length; }
     };
 
+    // A note event played on a keyboard while the piano roll records: 'at' counts samples since the
+    // loop first started (so the loop position is at % its length). 'note' -1 is the sustain pedal,
+    // with 'velocity' its value; otherwise velocity 0 lets the note go.
+    struct Played { juce::int64 at = 0; int note = 0; int velocity = 0; };
+
     // A point on the controller lane: 'value' 0..1 at 'beat'. Straight lines between points.
     struct Point { double beat = 0.0; float value = 0.0f; };
 

@@ -5,6 +5,8 @@
 #include "MidiMap.h"
 #include "Perform.h"
 #include "LoopPlayer.h"
+#include "NoteClip.h"
+#include <bitset>
 
 // How the Akai Fire's 4x16 pads map to notes: a scale laid out left to right,
 // each row up starting a few scale steps higher (like an in-key Push layout).
@@ -272,10 +274,18 @@ public:
         juce::MidiBuffer events;   // sample positions within the loop
         int length = 0;            // samples, at the rate it was made for
         double sampleRate = 0.0;
+        std::bitset<128> pitches;  // the notes it plays (let go when it changes or stops)
+        bool click = false;        // a click on every beat (while recording), at 'beatLength' samples a beat
+        double beatLength = 0.0;
+        int beatsPerBar = 4;
     };
     void startPreview (std::shared_ptr<const Preview> newPreview);
     void stopPreview();
     int previewPosition() const   { return previewPos.load(); }   // samples into the loop, or -1 when stopped
+    // While on, notes played on this instrument's keyboards are kept, with where in the loop they
+    // came, for the piano roll to collect (message thread). They're heard as usual too.
+    void setPreviewRecording (bool shouldRecord)   { previewRecording = shouldRecord; }
+    void takePlayed (std::vector<NoteClip::Played>& into);
     // One note from the piano roll's keyboard or a note being drawn. Message thread.
     void audition (int note, int velocity);   // velocity 0: let it go
 
@@ -334,8 +344,17 @@ private:
     std::shared_ptr<const Preview> preview;
     int previewAt = 0;                                   // audio thread
     std::atomic<int> previewPos { -1 };
-    std::atomic<bool> previewEnded { false };            // the audio thread lets the preview's notes go
+    std::atomic<bool> previewEnded { false };            // the audio thread lets 'endedPitches' go
+    std::bitset<128> endedPitches;                       // under previewLock
+    juce::int64 previewClock = 0;                        // audio thread: samples since the loop first started
+    std::atomic<bool> previewRecording { false };
+    juce::AbstractFifo playedFifo { 2048 };
+    std::array<NoteClip::Played, 2048> playedNotes;
+    int clickFrom = -1;                                  // audio thread: the loop position this chunk's click starts at
     void addPreviewMidi (int numSamples);                // audio thread, into 'midi'
+    void addPreviewClick (juce::AudioBuffer<float>& out, int startSample, int numSamples);
+    double clickBeat = 0.0;
+    int clickBar = 4, clickLength = 0;
 
     juce::SpinLock configLock;                           // guards the two below for the MIDI thread
     MidiSource midiSource;

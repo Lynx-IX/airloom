@@ -4379,6 +4379,130 @@ namespace FxSelfTest
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (image, out), "Piano roll drawn to " + file.getFullPathName());
         }();
 
+        [&]
+        {
+            // Recording from a keyboard, as the instrument hears it: a silent test plug-in, a
+            // preview loop with the click on, and a note played on a "keyboard".
+            struct Quiet : juce::AudioPluginInstance
+            {
+                Quiet() : juce::AudioPluginInstance (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo(), true)) {}
+                void fillInPluginDescription (juce::PluginDescription& d) const override { d.name = "Quiet"; d.isInstrument = true; }
+                const juce::String getName() const override { return "Quiet"; }
+                void prepareToPlay (double, int) override {}
+                void releaseResources() override {}
+                void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&) override { b.clear(); }
+                double getTailLengthSeconds() const override { return 0.0; }
+                bool acceptsMidi() const override { return true; }
+                bool producesMidi() const override { return false; }
+                juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+                bool hasEditor() const override { return false; }
+                int getNumPrograms() override { return 1; }
+                int getCurrentProgram() override { return 0; }
+                void setCurrentProgram (int) override {}
+                const juce::String getProgramName (int) override { return {}; }
+                void changeProgramName (int, const juce::String&) override {}
+                void getStateInformation (juce::MemoryBlock&) override {}
+                void setStateInformation (const void*, int) override {}
+            };
+            InstrumentChannel engine;
+            engine.prepare (48000.0, 512);
+            engine.setPlugin (std::make_unique<Quiet>());
+            auto loop = std::make_shared<InstrumentChannel::Preview>();
+            loop->length = 96000;
+            loop->sampleRate = 48000.0;
+            loop->click = true;
+            loop->beatLength = 24000.0;
+            loop->beatsPerBar = 4;
+            engine.startPreview (loop);
+            engine.setPreviewRecording (true);
+            juce::AudioBuffer<float> out (2, 512), bus (2, 512);
+            std::vector<float> peaks;
+            auto run = [&] (int blocks)
+            {
+                for (int b = 0; b < blocks; ++b)
+                {
+                    out.clear();
+                    bus.clear();
+                    engine.process (out, 0, 512, bus);
+                    peaks.push_back (out.getMagnitude (0, 0, 512));
+                }
+            };
+            run (10);
+            auto key = [&engine] (bool down)
+            {
+                auto m = down ? juce::MidiMessage::noteOn (1, 62, (juce::uint8) 99) : juce::MidiMessage::noteOff (1, 62);
+                m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+                engine.handleMidi ("Test keys", "test-keys", m);
+            };
+            key (true);
+            run (20);
+            key (false);
+            run (30);
+            std::vector<NoteClip::Played> played;
+            engine.takePlayed (played);
+            const bool clicked = peaks[0] > 0.1f && peaks[20] < 1.0e-4f && peaks[47] > 0.1f;   // beat 2 starts in block 46-47
+            check (clicked && played.size() == 2 && played[0].note == 62 && played[0].velocity == 99 && played[1].velocity == 0
+                       && played[0].at >= 4096 && played[1].at > played[0].at && bus.getMagnitude (0, 0, 512) == 0.0f,
+                   "Piano roll REC: the instrument keeps the notes played on its keyboard, with where in the loop they came, "
+                   "and clicks on the beat (not into recordings)");
+            engine.stopPreview();
+            engine.setPreviewRecording (false);
+            engine.takePlugin();
+
+            // The piano roll turns them into notes: lengths, the sustain pedal, a second time round,
+            // and a key still down when REC stops.
+            PianoRoll roll (NoteClip {}, 4, 4, 120.0);
+            roll.setSize (1100, 720);
+            std::vector<NoteClip::Played> queue;
+            int position = 0;
+            bool recordingOn = false;
+            roll.samplesPerBeat = [] { return 24000.0; };
+            roll.playPosition = [&position] { return position; };
+            roll.takePlayed = [&queue] (std::vector<NoteClip::Played>& into) { into.insert (into.end(), queue.begin(), queue.end()); queue.clear(); };
+            roll.onRecord = [&recordingOn] (bool on) { recordingOn = on; };
+            roll.setRecording (true);
+            const bool started = recordingOn && roll.isPlaying();
+            queue = { { 12000, 60, 90 }, { 36000, 60, 0 },                                   // beat 0.5, one beat long
+                      { 48000, -1, 127 }, { 48000, 64, 100 }, { 60000, 64, 0 }, { 84000, -1, 0 },   // the pedal holds it to beat 3.5
+                      { 200000, 67, 80 }, { 210000, 67, 0 } };                               // the third time round, at beat 1/3
+            roll.pollRecording();
+            position = 50000;
+            queue = { { 220000, 72, 100 } };                                                 // still down at the end
+            roll.pollRecording();
+            roll.setRecording (false);
+            auto find = [&roll] (int pitch) -> const NoteClip::Note*
+            {
+                for (const auto& n : roll.getClip().notes)
+                    if (n.pitch == pitch)
+                        return &n;
+                return nullptr;
+            };
+            const auto* a = find (60);
+            const auto* b = find (64);
+            const auto* c = find (67);
+            const auto* d = find (72);
+            auto near = [] (double x, double y) { return std::abs (x - y) < 1.0e-3; };
+            const bool shaped = a != nullptr && b != nullptr && c != nullptr && d != nullptr && roll.getClip().notes.size() == 4
+                                && near (a->start, 0.5) && near (a->length, 1.0) && a->velocity == 90
+                                && near (b->start, 2.0) && near (b->length, 1.5)
+                                && near (c->start, 1.0 / 3.0) && near (c->length, 10000.0 / 24000.0)
+                                && near (d->start, 28000.0 / 24000.0) && near (d->length, 22000.0 / 24000.0)
+                                && a->selected && d->selected && ! recordingOn;
+            check (started && shaped,
+                   "Piano roll REC: played notes land where they were played, the pedal holds them on, later times round add to them, "
+                   "a key held at the end stops there");
+            roll.setSnap (3);   // 1/16
+            roll.quantizeSelected();
+            const auto* q = find (67);
+            const bool quantized = q != nullptr && near (q->start, 0.25) && near (find (60)->start, 0.5) && near (q->length, 10000.0 / 24000.0);
+            roll.undo();
+            const bool backAgain = find (67) != nullptr && near (find (67)->start, 1.0 / 3.0);
+            roll.undo();
+            check (quantized && backAgain && roll.getClip().notes.empty(),
+                   "Piano roll: Quantize moves notes to the snap (keeping their lengths); Ctrl+Z undoes it, then the whole take");
+            roll.setPlaying (false);
+        }();
+
         report.add ({});
         report.add (failures == 0 ? "ALL PASSED" : juce::String (failures) + " FAILED");
         return report.joinIntoString ("\n");

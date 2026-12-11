@@ -10,7 +10,8 @@
 //
 //   Grid: click to add a note (drag to set its length), drag a note to move it, drag its right
 //   end to change its length, right-click (or double-click) to delete; shift-drag to select.
-//   Keys: Delete, Ctrl+A, Ctrl+Z / Ctrl+Y, Ctrl+D (duplicate), arrows (move; shift: octave), Space (play).
+//   Keys: Delete, Ctrl+A, Ctrl+Z / Ctrl+Y, Ctrl+D (duplicate), arrows (move; shift: octave), Space (play),
+//   R (record). REC loops the notes with a click and adds what's played on the instrument's keyboards.
 class PianoRoll : public juce::Component, private juce::Timer
 {
 public:
@@ -22,6 +23,8 @@ public:
     std::function<double()> samplesPerBeat;                // at the device's rate and the set's tempo
     std::function<void (int note, int velocity)> onAudition;
     std::function<void (const NoteClip&)> onMakeSample;
+    std::function<void (bool)> onRecord;                   // start or stop keeping what the keyboards play
+    std::function<void (std::vector<NoteClip::Played>&)> takePlayed;   // what they played since last asked
 
     static constexpr int keysWidth = 56, rowHeight = 14, toolbarHeight = 38, envelopeHeight = 34,
                          velocityHeight = 70, laneHeaderHeight = 26, laneHeight = 86;
@@ -68,6 +71,16 @@ public:
         playButton.setColour (juce::TextButton::textColourOnId, Theme::background);
         playButton.setTooltip ("Play the notes round and round through the instrument (Space). Envelopes are heard in the sample.");
         playButton.onClick = [this] { setPlaying (playButton.getToggleState()); };
+
+        recordButton.setClickingTogglesState (true);
+        recordButton.setColour (juce::TextButton::buttonColourId, Theme::danger.darker (0.9f));
+        recordButton.setColour (juce::TextButton::buttonOnColourId, Theme::danger);
+        recordButton.setTooltip ("Record from the keyboard (R): the notes loop with a click on the beat, and what you play on this "
+                                 "instrument's keyboard or Fire is added where you play it. Press again to stop.");
+        recordButton.onClick = [this] { setRecording (recordButton.getToggleState()); };
+
+        quantizeButton.setTooltip ("Move the selected notes (or all of them) to the nearest Snap line, keeping their lengths");
+        quantizeButton.onClick = [this] { quantize(); };
 
         loopButton.setToggleState (clip.loop, juce::dontSendNotification);
         loopButton.setTooltip ("On: the sample is exactly the length above, and what rings on past the end comes round at the start, "
@@ -141,7 +154,8 @@ public:
         laneHint.setColour (juce::Label::textColourId, Theme::textDim);
         laneHint.setFont (juce::FontOptions (12.0f));
 
-        for (auto* c : std::initializer_list<juce::Component*> { &lengthBox, &snapBox, &playButton, &loopButton, &makeButton, &status,
+        for (auto* c : std::initializer_list<juce::Component*> { &recordButton, &quantizeButton,
+                                                                 &lengthBox, &snapBox, &playButton, &loopButton, &makeButton, &status,
                                                                  &envelopeLabel, &plainButton, &controllerBox, &laneHint,
                                                                  &viewport, &velocity, &lane })
             addAndMakeVisible (c);
@@ -150,7 +164,8 @@ public:
             addAndMakeVisible (s->label);
             addAndMakeVisible (s->slider);
         }
-        for (auto* c : std::initializer_list<juce::Component*> { &lengthBox, &snapBox, &playButton, &loopButton, &makeButton,
+        for (auto* c : std::initializer_list<juce::Component*> { &recordButton, &quantizeButton,
+                                                                 &lengthBox, &snapBox, &playButton, &loopButton, &makeButton,
                                                                  &plainButton, &controllerBox })
             c->setWantsKeyboardFocus (false);
 
@@ -172,6 +187,8 @@ public:
     bool isPlaying() const   { return playing; }
     void setPlaying (bool shouldPlay)
     {
+        if (! shouldPlay && recording)
+            setRecording (false);
         playing = shouldPlay;
         playButton.setToggleState (playing, juce::dontSendNotification);
         playButton.setButtonText (playing ? "STOP" : "PLAY");
@@ -186,6 +203,126 @@ public:
             stopTimer();
             repaintAll();
         }
+    }
+
+    bool isRecording() const   { return recording; }
+    bool wantsClick() const    { return recording; }   // the loop clicks on the beat while recording
+
+    void setRecording (bool shouldRecord)
+    {
+        if (shouldRecord == recording)
+            return;
+        if (shouldRecord)
+        {
+            recordBefore = clip;
+            for (auto& n : clip.notes)
+                n.selected = false;
+            held.clear();
+            pedalDown = false;
+            recordedCount = 0;
+            lastPosition = -1;
+            recordedSinceUpdate = false;
+            std::vector<NoteClip::Played> stale;
+            if (takePlayed)
+                takePlayed (stale);   // nothing from before counts
+            recording = true;
+            if (onRecord)
+                onRecord (true);
+            lengthBox.setEnabled (false);
+            if (playing)
+            {
+                if (onPlay) onPlay (clip);   // now with the click
+            }
+            else
+            {
+                setPlaying (true);
+            }
+            setStatus ("Recording: play on your keyboard - the loop goes round until you press REC again");
+        }
+        else
+        {
+            pollRecording();
+            // Keys still held end where the loop is now.
+            const double spb = samplesPerBeat ? samplesPerBeat() : 0.0;
+            if (spb > 0.0)
+            {
+                const auto loopLength = (juce::int64) std::llround (totalBeats() * spb);
+                const juce::int64 now = playPosition ? playPosition() : -1;
+                for (const auto& [note, h] : std::map<int, Held> (held))
+                {
+                    const auto from = h.at % juce::jmax ((juce::int64) 1, loopLength);
+                    const auto to = now > from ? now : loopLength;
+                    finish (note, h.at + (to - from), spb, loopLength);
+                }
+            }
+            held.clear();
+            recording = false;
+            if (onRecord)
+                onRecord (false);
+            lengthBox.setEnabled (true);
+            if (recordedCount > 0)
+            {
+                pushUndo (recordBefore);
+                commit();
+                updateEnvelopeControls();
+                setStatus ("Recorded " + juce::String (recordedCount) + (recordedCount == 1 ? " note" : " notes")
+                           + " - they're selected: Quantize lines them up, Ctrl+Z takes them out");
+            }
+            else
+            {
+                if (playing && onPlay) onPlay (clip);   // without the click
+                setStatus ("Nothing was played - is the keyboard set to play this instrument? (its menu > Play from)");
+            }
+        }
+        recordButton.setToggleState (recording, juce::dontSendNotification);
+        repaintAll();
+    }
+
+    // What the keyboards played since last time, made into notes (the timer calls it while recording).
+    void pollRecording()
+    {
+        if (! recording || ! takePlayed)
+            return;
+        std::vector<NoteClip::Played> events;
+        takePlayed (events);
+        const double spb = samplesPerBeat ? samplesPerBeat() : 0.0;
+        if (spb <= 0.0)
+            return;
+        const auto loopLength = (juce::int64) std::llround (totalBeats() * spb);
+        for (const auto& e : events)
+        {
+            if (e.note < 0)   // the sustain pedal: notes let go while it's down end when it comes up
+            {
+                pedalDown = e.velocity >= 64;
+                if (! pedalDown)
+                    for (const auto& [note, h] : std::map<int, Held> (held))
+                        if (h.released)
+                            finish (note, e.at, spb, loopLength);
+                continue;
+            }
+            if (e.velocity > 0)
+            {
+                if (held.count (e.note) > 0)
+                    finish (e.note, e.at, spb, loopLength);   // struck again while the pedal held it
+                held[e.note] = { e.at, e.velocity, false };
+            }
+            else if (auto it = held.find (e.note); it != held.end())
+            {
+                if (pedalDown)
+                    it->second.released = true;
+                else
+                    finish (e.note, e.at, spb, loopLength);
+            }
+        }
+        // Once round the loop, the notes just played are heard in it too.
+        const int position = playPosition ? playPosition() : -1;
+        if (position >= 0 && position < lastPosition && recordedSinceUpdate)
+        {
+            recordedSinceUpdate = false;
+            clip.tidy (beatsPerBar);
+            if (onPlay) onPlay (clip);
+        }
+        lastPosition = position;
     }
 
     // The vertical scroll: these pitches in the middle (the notes', or around middle C).
@@ -218,6 +355,10 @@ public:
         snapBox.setBounds (bar.removeFromLeft (120));
         bar.removeFromLeft (10);
         playButton.setBounds (bar.removeFromLeft (80));
+        bar.removeFromLeft (6);
+        recordButton.setBounds (bar.removeFromLeft (70));
+        bar.removeFromLeft (10);
+        quantizeButton.setBounds (bar.removeFromLeft (84));
         bar.removeFromLeft (10);
         loopButton.setBounds (bar.removeFromLeft (70));
         bar.removeFromLeft (10);
@@ -226,14 +367,17 @@ public:
         status.setBounds (bar);
 
         auto env = area.removeFromTop (envelopeHeight).reduced (8, 5);
-        envelopeLabel.setBounds (env.removeFromLeft (190));
+        envelopeLabel.setBounds (env.removeFromLeft (160));
+        plainButton.setBounds (env.removeFromRight (64));
+        env.removeFromRight (8);
+        // The four share what's left; Release gets a little more, for "instrument's".
+        const int each = (env.getWidth() - 30) / 4;
         for (auto* s : { &attack, &decay, &sustain, &release })
         {
             s->label.setBounds (env.removeFromLeft (56));
-            s->slider.setBounds (env.removeFromLeft (s == &release ? 190 : 160));
+            s->slider.setBounds (env.removeFromLeft (each - 64 + (s == &release ? 30 : 0)));
             env.removeFromLeft (8);
         }
-        plainButton.setBounds (env.removeFromLeft (64));
 
         auto laneArea = area.removeFromBottom (laneHeight);
         auto laneHeader = area.removeFromBottom (laneHeaderHeight).reduced (0, 2);
@@ -259,6 +403,7 @@ public:
         const auto mods = key.getModifiers();
         const int code = key.getKeyCode();
         if (code == juce::KeyPress::spaceKey)                                        { setPlaying (! playing); return true; }
+        if ((code == 'R' || code == 'r') && ! mods.isCommandDown())                   { setRecording (! recording); return true; }
         if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) { deleteSelected(); return true; }
         if (mods.isCommandDown() && (code == 'A' || code == 'a'))                     { selectAll (true); return true; }
         if (mods.isCommandDown() && (code == 'Z' || code == 'z'))                     { mods.isShiftDown() ? redo() : undo(); return true; }
@@ -294,6 +439,7 @@ public:
     }
     juce::Point<int> gridPointFor (double beat, int pitch) const   { return grid.pointFor (beat, pitch); }
     void setSnap (int id)                                          { snapBox.setSelectedId (id, juce::sendNotificationSync); }
+    void quantizeSelected()                                        { quantize(); }
     void setEnvelope (double attackMs, double decayMs, double sustainPercent, double releaseMs)
     {
         attack.slider.setValue (attackMs, juce::sendNotificationSync);
@@ -350,11 +496,60 @@ private:
     bool playing = false, centredOnce = false;
     std::vector<NoteClip> undoStack, redoStack;
     NoteClip::Note newNote;               // what a new note starts as: its length and envelope
+
+    // Recording from the keyboard: keys down now, by note, from where in the loop they started.
+    struct Held { juce::int64 at = 0; int velocity = 100; bool released = false; };
+    bool recording = false, pedalDown = false, recordedSinceUpdate = false;
+    std::map<int, Held> held;
+    NoteClip recordBefore;
+    int recordedCount = 0, lastPosition = -1;
+
+    void finish (int note, juce::int64 at, double spb, juce::int64 loopLength)
+    {
+        const auto it = held.find (note);
+        if (it == held.end())
+            return;
+        auto n = newNote;   // the envelope new notes get
+        n.pitch = note;
+        n.start = (double) (it->second.at % juce::jmax ((juce::int64) 1, loopLength)) / spb;
+        n.length = juce::jmax (1.0 / 64.0, (double) (at - it->second.at) / spb);
+        n.velocity = juce::jlimit (1, 127, it->second.velocity);
+        n.selected = true;
+        held.erase (it);
+        if (n.start < totalBeats())
+        {
+            clip.notes.push_back (n);
+            ++recordedCount;
+            recordedSinceUpdate = true;
+        }
+    }
+
+    void quantize()
+    {
+        if (snapBeats() <= 0.0)
+        {
+            setStatus ("Pick a Snap first: Quantize moves notes to its lines");
+            return;
+        }
+        const auto before = clip;
+        bool moved = false;
+        forEachTarget ([&] (NoteClip::Note& n)
+        {
+            const double to = juce::jlimit (0.0, totalBeats() - gridStep(), snapNearest (n.start));
+            moved = moved || to != n.start;
+            n.start = to;
+        });
+        if (! moved)
+            return;
+        pushUndo (before);
+        commit();
+    }
     bool sliderDragging = false;
     NoteClip sliderBefore;
 
     juce::ComboBox lengthBox, snapBox, controllerBox;
-    juce::TextButton playButton { "PLAY" }, makeButton { "MAKE SAMPLE" }, plainButton { "Plain" };
+    juce::TextButton playButton { "PLAY" }, makeButton { "MAKE SAMPLE" }, plainButton { "Plain" },
+                     recordButton { "REC" }, quantizeButton { "Quantize" };
     juce::ToggleButton loopButton { "Loop" };
     juce::Label status, envelopeLabel, laneHint;
 
@@ -689,6 +884,22 @@ private:
                                 juce::Justification::centredLeft, false);
                 }
             }
+            // Keys held while recording, growing to where the loop is now.
+            if (owner.recording && owner.samplesPerBeat && owner.playPosition)
+                if (const double spb = owner.samplesPerBeat(); spb > 0.0)
+                {
+                    const auto loopLength = (juce::int64) std::llround (owner.totalBeats() * spb);
+                    const auto now = (juce::int64) owner.playPosition();
+                    for (const auto& [note, h] : owner.held)
+                    {
+                        const auto from = h.at % juce::jmax ((juce::int64) 1, loopLength);
+                        const double startBeat = from / spb, endBeat = (now > from ? now : loopLength) / spb;
+                        const int x = xFor (startBeat);
+                        const juce::Rectangle<int> r (x, (127 - note) * rowHeight, juce::jmax (4, xFor (endBeat) - x), rowHeight - 1);
+                        g.setColour (Theme::danger.withAlpha (0.85f));
+                        g.fillRoundedRectangle (r.toFloat(), 3.0f);
+                    }
+                }
             if (! band.isEmpty())
             {
                 g.setColour (Theme::text.withAlpha (0.15f));
@@ -1123,6 +1334,8 @@ private:
 
     void timerCallback() override
     {
+        if (recording)
+            pollRecording();
         if (playing)
             repaintAll();
     }

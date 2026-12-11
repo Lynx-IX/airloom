@@ -288,7 +288,7 @@ Right-click an instrument > **Piano roll...** to write notes for it and turn the
 - **Notes:** click the grid to add a note (drag to set its length), drag a note to move it, drag its right end to
   change its length, right-click or double-click to delete it, and shift-drag to select several. Click the keyboard
   on the left to hear a note. Keys: Delete, Ctrl+A, Ctrl+Z / Ctrl+Y, Ctrl+D (duplicate), the arrows (move;
-  Shift+up/down an octave) and Space (play). *Length* (1 to 16 bars) and *Snap* are at the top.
+  Shift+up/down an octave), Space (play) and R (record). *Length* (1 to 16 bars) and *Snap* are at the top.
 - **Velocity:** the stems under the grid; drag one up or down, or drag across several.
 - **Envelope:** Attack, Decay, Sustain and Release shape each note's volume on top of the instrument's own sound.
   They change the selected notes, or every note when none are selected. Release at the far right leaves the
@@ -297,6 +297,12 @@ Right-click an instrument > **Piano roll...** to write notes for it and turn the
   the lane at the bottom; it's sent to the instrument as the notes play. Right-click the lane to clear it.
 - **PLAY** loops the notes through the instrument and its effects, so you can hear them while you edit. Envelopes
   are only heard in the sample.
+- **REC** (or R) records from the keyboard: the notes loop with a click on the beat, and whatever you play on this
+  instrument's keyboard or Fire (see its *Play from*) is added where you played it, round after round, until you
+  press REC again. The sustain pedal holds notes on as it does when you play. A key still down when you stop ends
+  there. The new notes are left selected: **Quantize** moves them (or every note, when none are selected) to the
+  nearest *Snap* line and keeps their lengths, and Ctrl+Z takes back the quantize, then the whole take. The click
+  is only in your speakers, never in a recording.
 - **MAKE SAMPLE** plays the notes through a copy of the instrument, with the same sound, while the one you play
   carries on. The result goes in **Samples**, in the *Piano roll* folder next to your recordings. With **Loop** on it
   is exactly the chosen length, and what rings on past the end comes round at the start, so it loops smoothly. With
