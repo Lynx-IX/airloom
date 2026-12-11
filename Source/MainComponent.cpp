@@ -529,6 +529,10 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+    // A sample still being made from a piano roll stops (its copy of the instrument goes too).
+    rendersCancelled->store (true);
+    renderPool.removeAllJobs (true, 20000);
+    closePianoRolls();
 
     // Keep the instruments' latest settings, then close their windows before the plugins go.
     captureInstrumentStates();
@@ -3091,6 +3095,7 @@ void MainComponent::loadSet (const juce::XmlElement& xml, const juce::File& base
         e->getInsert().setPlugin (nullptr);
 
     // Unload the previous set's instruments; any loads still in flight are ignored.
+    closePianoRolls();
     ++instrumentGeneration;
     ++inputGeneration;
     for (int i = 0; i < LiveSet::maxInstruments; ++i)
@@ -4413,6 +4418,7 @@ std::vector<MenuCard::Tile> MainComponent::instrumentCardLayout()
                             { {}, { { 0, "Move to group" } } },
                             { {}, { { 40, {}, "Remove instrument", true } } } } },
         T { "Playing", { { "Where its notes come from", { { 0, "Play from" } } },
+                         { "Notes you draw, made into a sample", { { 5, {}, "Piano roll..." } } },
                          { {}, { { 0, "Sustain pedal" }, { 55 } } },
                          { "Names its loops; lays out a Fire's pads", { { 0, "Key:" } } } } },
         T { "Recording and PERFORM", { { "Record loops", { { 30, {}, "With effects" }, { 31, {}, "Dry (change effects later)" } } },
@@ -5982,6 +5988,7 @@ void MainComponent::removeInstrument (int i)
     if (i >= (int) liveSet.instruments.size())
         return;
 
+    closePianoRolls();        // they find their instrument by uid, but its preview plays on an engine by index
     ++instrumentGeneration;   // indices are about to shift
     for (int j = i; j < LiveSet::maxInstruments; ++j)
         closeEditor (j);
@@ -6020,6 +6027,7 @@ MenuCard::Built MainComponent::instrumentMenu (int i)
     juce::PopupMenu m;
     m.addSectionHeader (instrumentName (i));
     m.addItem (1, "Open editor", plugin != nullptr);
+    m.addItem (5, "Piano roll: write notes, make a sample...", plugin != nullptr);
 
     juce::PopupMenu change;
     juce::KnownPluginList::addToMenu (change, types, juce::KnownPluginList::sortByManufacturer,
@@ -6158,6 +6166,11 @@ MenuCard::Built MainComponent::instrumentMenu (int i)
         }
 
         if (r == 1) openEditor (i);
+        if (r == 5)
+        {
+            showPianoRoll (i);
+            return;
+        }
         if (r == 2) showPluginScanner();
         if (r == 3)
         {
@@ -6233,6 +6246,254 @@ MenuCard::Built MainComponent::instrumentMenu (int i)
         applyInstrument (i);
         saveSession();
     } };
+}
+
+//==============================================================================
+// The piano roll: notes for an instrument, previewed through it, made into a sample.
+
+namespace
+{
+    class PianoRollWindow : public juce::DocumentWindow
+    {
+    public:
+        PianoRollWindow (const juce::String& title, PianoRoll* roll, std::function<void()> closed)
+            : DocumentWindow (title, Theme::panel, DocumentWindow::allButtons), onClose (std::move (closed))
+        {
+            setUsingNativeTitleBar (true);
+            setContentOwned (roll, true);
+            setResizable (true, false);
+            setResizeLimits (820, 520, 6000, 4000);
+            centreWithSize (getWidth(), getHeight());
+            setVisible (true);
+            TitleBar::tint (*this);
+            roll->grabKeyboardFocus();
+        }
+        void closeButtonPressed() override
+        {
+            if (onClose)
+                onClose();
+        }
+
+    private:
+        std::function<void()> onClose;
+    };
+}
+
+int MainComponent::instrumentIndex (const juce::String& uid) const
+{
+    for (int i = 0; i < (int) liveSet.instruments.size(); ++i)
+        if (liveSet.instruments[(size_t) i].uid == uid)
+            return i;
+    return -1;
+}
+
+PianoRoll* MainComponent::pianoRollFor (const juce::String& uid)
+{
+    if (auto it = pianoRolls.find (uid); it != pianoRolls.end() && it->second != nullptr)
+        return dynamic_cast<PianoRoll*> (it->second->getContentComponent());
+    return nullptr;
+}
+
+void MainComponent::closePianoRolls()
+{
+    pianoRolls.clear();   // each stops its preview as it goes
+}
+
+void MainComponent::showPianoRoll (int i)
+{
+    if (! juce::isPositiveAndBelow (i, (int) liveSet.instruments.size()))
+        return;
+    const auto uid = liveSet.instruments[(size_t) i].uid;
+    if (auto it = pianoRolls.find (uid); it != pianoRolls.end() && it->second != nullptr)
+    {
+        it->second->toFront (true);
+        return;
+    }
+
+    auto* roll = new PianoRoll (NoteClip::fromJson (liveSet.instruments[(size_t) i].notes),
+                                liveSet.beatsPerBar, liveSet.beatUnit, liveSet.bpm);
+    juce::Component::SafePointer<MainComponent> safe (this);
+    roll->onChange = [safe, uid] (const NoteClip& clip)
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            if (const int at = self->instrumentIndex (uid); at >= 0)
+            {
+                self->liveSet.instruments[(size_t) at].notes = clip.isEmpty() && clip.lane.empty() ? juce::String() : clip.toJson();
+                self->saveSession();
+            }
+    };
+    roll->onPlay = [safe, uid] (const NoteClip& clip)
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            self->previewNotes (uid, clip);
+    };
+    roll->onStop = [safe, uid]
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            if (const int at = self->instrumentIndex (uid); at >= 0)
+                self->instrumentEngines[(size_t) at]->stopPreview();
+    };
+    roll->playPosition = [safe, uid]
+    {
+        auto* self = safe.getComponent();
+        const int at = self != nullptr ? self->instrumentIndex (uid) : -1;
+        return at >= 0 ? self->instrumentEngines[(size_t) at]->previewPosition() : -1;
+    };
+    roll->samplesPerBeat = [safe]
+    {
+        auto* self = safe.getComponent();
+        return self != nullptr ? self->currentSampleRate.load() * 60.0 / juce::jmax (1.0, self->liveSet.bpm) : 0.0;
+    };
+    roll->onAudition = [safe, uid] (int note, int velocity)
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            if (const int at = self->instrumentIndex (uid); at >= 0)
+                self->instrumentEngines[(size_t) at]->audition (note, velocity);
+    };
+    roll->onMakeSample = [safe, uid] (const NoteClip& clip)
+    {
+        if (auto* self = safe.getComponent(); self != nullptr)
+            self->makeSampleFromNotes (uid, clip);
+    };
+
+    pianoRolls[uid] = std::make_unique<PianoRollWindow> (instrumentName (i) + " - piano roll", roll, [safe, uid]
+    {
+        // Closed from its own button: let it go once the click is over.
+        juce::MessageManager::callAsync ([safe, uid]
+        {
+            if (auto* self = safe.getComponent(); self != nullptr)
+                self->pianoRolls.erase (uid);
+        });
+    });
+}
+
+void MainComponent::previewNotes (const juce::String& uid, const NoteClip& clip)
+{
+    const int at = instrumentIndex (uid);
+    auto* roll = pianoRollFor (uid);
+    if (at < 0)
+        return;
+    auto& engine = *instrumentEngines[(size_t) at];
+    if (engine.getPlugin() == nullptr)
+    {
+        if (roll != nullptr)
+            roll->setStatus (instrumentName (at) + " hasn't loaded yet");
+        return;
+    }
+    const double rate = currentSampleRate.load();
+    const double samplesPerBeat = rate * 60.0 / juce::jmax (1.0, liveSet.bpm);
+    auto preview = std::make_shared<InstrumentChannel::Preview>();
+    const auto length = (juce::int64) std::llround (clip.lengthBeats (liveSet.beatsPerBar) * samplesPerBeat);
+    preview->length = (int) juce::jmin ((juce::int64) std::numeric_limits<int>::max(), length);
+    preview->sampleRate = rate;
+    clip.addMidi (preview->events, samplesPerBeat, 0, preview->length, [] (const NoteClip::Note&) { return true; }, true, preview->length);
+    engine.startPreview (std::move (preview));
+    if (roll != nullptr && liveSet.instruments[(size_t) at].muted)
+        roll->setStatus (instrumentName (at) + " is muted: unmute it to hear the notes");
+}
+
+void MainComponent::makeSampleFromNotes (const juce::String& uid, const NoteClip& clip)
+{
+    const int at = instrumentIndex (uid);
+    auto* roll = pianoRollFor (uid);
+    auto say = [this, uid] (const juce::String& text)
+    {
+        if (auto* r = pianoRollFor (uid))
+            r->setStatus (text);
+    };
+    if (at < 0)
+        return;
+    auto* plugin = instrumentEngines[(size_t) at]->getPlugin();
+    if (plugin == nullptr)
+    {
+        say (instrumentName (at) + " hasn't loaded yet");
+        return;
+    }
+    if (roll != nullptr && roll->isPlaying())
+        roll->setPlaying (false);
+
+    // A copy of the instrument, with the same sound, plays the notes offline.
+    const auto description = plugin->getPluginDescription();
+    juce::MemoryBlock state;
+    {
+        const PluginGuard::Inside inside (PluginGuard::inMain, PluginGuard::nameSlot (plugin->getName()));
+        plugin->getStateInformation (state);
+    }
+    const double rate = currentSampleRate.load(), bpm = liveSet.bpm;
+    const int beatsPerBar = liveSet.beatsPerBar;
+    const auto name = instrumentName (at);
+    const auto file = recordingsFolder().getChildFile ("Piano roll")
+                          .getNonexistentChildFile (juce::File::createLegalFileName (name + " notes"), ".wav", false);
+    say ("Making the sample...");
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    pluginFormats.createPluginInstanceAsync (description, rate, 512,
+        [safe, uid, clip, state, rate, bpm, beatsPerBar, file, name, cancelled = rendersCancelled]
+        (std::unique_ptr<juce::AudioPluginInstance> instance, const juce::String& error)
+        {
+            auto* self = safe.getComponent();
+            if (self == nullptr)
+                return;
+            auto say = [safe, uid] (const juce::String& text)
+            {
+                if (auto* s = safe.getComponent())
+                    if (auto* r = s->pianoRollFor (uid))
+                        r->setStatus (text);
+            };
+            if (instance == nullptr)
+            {
+                say ("Couldn't load a copy of " + name + (error.isNotEmpty() ? ": " + error : juce::String()));
+                return;
+            }
+            instance->setStateInformation (state.getData(), (int) state.getSize());
+            instance->enableAllBuses();
+            std::shared_ptr<juce::AudioPluginInstance> copy (std::move (instance));
+
+            self->renderPool.addJob ([safe, uid, clip, copy, rate, bpm, beatsPerBar, file, name, cancelled, say]
+            {
+                auto lastShown = std::make_shared<int> (-1);
+                auto rendered = clip.render (*copy, rate, bpm, beatsPerBar,
+                    [say, lastShown] (float done)
+                    {
+                        const int percent = juce::roundToInt (done * 100.0f);
+                        if (percent / 10 != *lastShown / 10)
+                        {
+                            *lastShown = percent;
+                            juce::MessageManager::callAsync ([say, percent] { say ("Making the sample... " + juce::String (percent) + "%"); });
+                        }
+                    },
+                    [cancelled] { return cancelled->load(); });
+
+                juce::String problem;
+                if (! rendered.cancelled)
+                {
+                    LoopClip out;
+                    out.data = std::move (rendered.audio);
+                    out.sampleRate = rate;
+                    if (out.data.getMagnitude (0, out.data.getNumSamples()) < 1.0e-5f)
+                        problem = name + " made no sound with these notes - try other notes, or check its sound in its editor";
+                    else if (! writeWav (out, file))
+                        problem = "Couldn't save the sample in " + file.getParentDirectory().getFullPathName();
+                }
+                // The copy goes on the message thread, as plug-ins expect.
+                juce::MessageManager::callAsync ([safe, uid, copy, file, problem, cancelledNow = rendered.cancelled, say]() mutable
+                {
+                    copy.reset();
+                    auto* self = safe.getComponent();
+                    if (self == nullptr || cancelledNow)
+                        return;
+                    if (problem.isNotEmpty())
+                    {
+                        say (problem);
+                        return;
+                    }
+                    self->addToPool ({ file });
+                    self->infoMessage = file.getFileNameWithoutExtension() + " is in Samples";
+                    say ("Made \"" + file.getFileNameWithoutExtension() + "\": it's in Samples - drag it onto a loop group to play it");
+                    self->repaint();
+                });
+            });
+        });
 }
 
 void MainComponent::showFreeInstruments (bool installAll)

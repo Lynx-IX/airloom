@@ -247,6 +247,80 @@ void InstrumentChannel::releaseAllNotes()
         send (juce::MidiMessage::noteOff (1, note));
 }
 
+void InstrumentChannel::startPreview (std::shared_ptr<const Preview> newPreview)
+{
+    if (newPreview == nullptr || newPreview->length <= 0)
+    {
+        stopPreview();
+        return;
+    }
+    std::shared_ptr<const Preview> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (previewLock);
+        old = std::exchange (preview, std::move (newPreview));
+        if (old == nullptr)
+            previewAt = 0;
+        // A new version while playing carries on from where it was (the loop may have got shorter).
+        previewAt = previewAt % preview->length;
+        previewEnded = old != nullptr;   // notes from the old version mustn't hang
+    }
+    previewPos = previewAt;
+}
+
+void InstrumentChannel::stopPreview()
+{
+    std::shared_ptr<const Preview> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (previewLock);
+        old = std::exchange (preview, nullptr);
+        if (old != nullptr)
+            previewEnded = true;
+    }
+    previewPos = -1;
+}   // 'old' is freed here, on the message thread
+
+void InstrumentChannel::audition (int note, int velocity)
+{
+    auto m = velocity > 0 ? juce::MidiMessage::noteOn (1, juce::jlimit (0, 127, note), (juce::uint8) juce::jlimit (1, 127, velocity))
+                          : juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, note));
+    m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+    collector.addMessageToQueue (m);
+}
+
+void InstrumentChannel::addPreviewMidi (int numSamples)
+{
+    const juce::SpinLock::ScopedTryLockType sl (previewLock);
+    if (! sl.isLocked())
+        return;
+
+    if (previewEnded.exchange (false))
+    {
+        for (int note = 0; note < 128; ++note)
+            midi.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+        midi.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 0);
+    }
+    if (preview == nullptr || preview->length <= 0)
+        return;
+
+    // This block's stretch of the loop, in one or two pieces where it comes round.
+    const int length = preview->length;
+    int done = 0;
+    while (done < numSamples)
+    {
+        const int n = juce::jmin (numSamples - done, length - previewAt);
+        for (auto it = preview->events.findNextSamplePosition (previewAt); it != preview->events.cend(); ++it)
+        {
+            const auto e = *it;
+            if (e.samplePosition >= previewAt + n)
+                break;
+            midi.addEvent (e.getMessage(), done + e.samplePosition - previewAt);
+        }
+        done += n;
+        previewAt = (previewAt + n) % length;
+    }
+    previewPos = previewAt;
+}
+
 void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample, int numSamples, juce::AudioBuffer<float>& recordBus,
                                  juce::AudioBuffer<float>* sendBus, bool silencedAfter)
 {
@@ -290,6 +364,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
 
         midi.clear();
         collector.removeNextBlockOfMessages (midi, n);
+        addPreviewMidi (n);
 
         if (waking && done == 0)
             for (int ch = 1; ch <= 16; ++ch)

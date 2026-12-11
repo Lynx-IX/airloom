@@ -584,6 +584,8 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
         e->setAttribute ("pedalSource", inst.pedalSource);
         e->setAttribute ("pedalSourceId", inst.pedalSourceId);
         e->setAttribute ("state", inst.state);
+        if (inst.notes.isNotEmpty())
+            e->setAttribute ("notes", inst.notes);
         if (auto plugin = juce::parseXML (inst.pluginXml))
             e->addChildElement (plugin.release());
         inst.fx.addToXml (*e);
@@ -864,6 +866,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
         inst.pedalSource = e->getStringAttribute ("pedalSource");
         inst.pedalSourceId = e->getStringAttribute ("pedalSourceId");
         inst.state = e->getStringAttribute ("state");
+        inst.notes = e->getStringAttribute ("notes");
         if (auto* plugin = e->getChildByName ("PLUGIN"))
             inst.pluginXml = plugin->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());
         inst.fx = FxSettings::fromXml (e->getChildByName ("Fx"));

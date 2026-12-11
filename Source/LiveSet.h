@@ -173,6 +173,8 @@ struct LiveSet
         double duckDepth = -1.0;       // how far it dips (0..1); below 0: the set's Duck depth
         juce::String uid = newUid();   // what PERFORM and ducking refer to ("input.<uid>" / "instrument.<uid>")
 
+        juce::String notes;            // the piano roll's notes (NoteClip as JSON); empty = none written
+
         bool armed = false;            // runtime, like the inputs
     };
 

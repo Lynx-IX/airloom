@@ -39,6 +39,7 @@
 #include "PluginGuard.h"
 #include "MenuCard.h"
 #include "BottomBarLayout.h"
+#include "PianoRoll.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -4168,6 +4169,214 @@ namespace FxSelfTest
             file.deleteFile();
             juce::FileOutputStream out (file);
             check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "Bottom bar at five widths drawn to " + file.getFullPathName());
+        }();
+
+        [&]
+        {
+            // A tiny test synth: a sine per note at velocity/127, a 200 ms fade after note-off;
+            // it remembers the CC 1 values it was sent.
+            struct TestSynth : juce::AudioProcessor
+            {
+                TestSynth() : juce::AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo(), true)) {}
+                struct Voice { int note = -1; float level = 0.0f, fade = 1.0f; bool released = false; double phase = 0.0; };
+                std::array<Voice, 16> voices;
+                std::vector<int> cc1;
+                double rate = 48000.0;
+                const juce::String getName() const override { return "Test synth"; }
+                void prepareToPlay (double sr, int) override { rate = sr; }
+                void releaseResources() override {}
+                void reset() override { for (auto& v : voices) v = {}; }
+                void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& m) override
+                {
+                    b.clear();
+                    int at = 0;
+                    auto run = [&] (int to)
+                    {
+                        for (auto& v : voices)
+                            if (v.note >= 0)
+                                for (int i = at; i < to; ++i)
+                                {
+                                    if (v.released)
+                                    {
+                                        v.fade -= (float) (1.0 / (0.2 * rate));
+                                        if (v.fade <= 0.0f) { v.note = -1; break; }
+                                    }
+                                    const float s = v.level * v.fade * (float) std::sin (v.phase);
+                                    v.phase += juce::MathConstants<double>::twoPi * 440.0 / rate;
+                                    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                                        b.addSample (ch, i, s);
+                                }
+                        at = to;
+                    };
+                    for (const auto meta : m)
+                    {
+                        run (meta.samplePosition);
+                        const auto msg = meta.getMessage();
+                        if (msg.isNoteOn())
+                            for (auto& v : voices)
+                                if (v.note < 0) { v = {}; v.note = msg.getNoteNumber(); v.level = msg.getVelocity() / 127.0f; break; }
+                        if (msg.isNoteOff())
+                            for (auto& v : voices)
+                                if (v.note == msg.getNoteNumber() && ! v.released) v.released = true;
+                        if (msg.isAllNotesOff())
+                            for (auto& v : voices) v.note = -1;
+                        if (msg.isController() && msg.getControllerNumber() == 1)
+                            cc1.push_back (msg.getControllerValue());
+                    }
+                    run (b.getNumSamples());
+                }
+                double getTailLengthSeconds() const override { return 0.2; }
+                bool acceptsMidi() const override { return true; }
+                bool producesMidi() const override { return false; }
+                juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+                bool hasEditor() const override { return false; }
+                int getNumPrograms() override { return 1; }
+                int getCurrentProgram() override { return 0; }
+                void setCurrentProgram (int) override {}
+                const juce::String getProgramName (int) override { return {}; }
+                void changeProgramName (int, const juce::String&) override {}
+                void getStateInformation (juce::MemoryBlock&) override {}
+                void setStateInformation (const void*, int) override {}
+            };
+
+            const double sr = 48000.0, bpm = 120.0;   // a beat is 24000 samples; a 1-bar clip 96000
+            auto peakIn = [] (const juce::AudioBuffer<float>& b, double fromSec, double toSec, double rate)
+            {
+                const int a = juce::jlimit (0, b.getNumSamples(), (int) (fromSec * rate)), z = juce::jlimit (a, b.getNumSamples(), (int) (toSec * rate));
+                return z > a ? b.getMagnitude (0, a, z - a) : 0.0f;
+            };
+
+            NoteClip c;
+            c.bars = 1;
+            c.notes.push_back ({ 60, 0.0, 1.0, 127 });
+            c.notes.push_back ({ 62, 2.0, 0.5, 32 });
+            TestSynth synth;
+            auto r = c.render (synth, sr, bpm, 4);
+            check (! r.cancelled && r.audio.getNumSamples() == 96000 && r.audio.getNumChannels() == 2,
+                   "Piano roll: a 1-bar loop at 120 BPM renders exactly 96000 samples");
+            const float loud = peakIn (r.audio, 0.1, 0.4, sr), soft = peakIn (r.audio, 1.05, 1.2, sr);
+            check (loud > 0.9f && soft > 0.2f && soft < 0.3f && peakIn (r.audio, 0.75, 0.95, sr) < 1.0e-3f,
+                   "Piano roll: velocity sets each note's level (127: " + juce::String (loud, 2) + ", 32: " + juce::String (soft, 2)
+                       + "), and the gap between them is silent");
+
+            // A note ringing past the end comes round at the start of a loop, or stays on a one-shot.
+            NoteClip tail;
+            tail.bars = 1;
+            tail.notes.push_back ({ 60, 3.5, 0.5, 127 });
+            TestSynth s2;
+            auto looped = tail.render (s2, sr, bpm, 4);
+            tail.loop = false;
+            TestSynth s3;
+            auto shot = tail.render (s3, sr, bpm, 4);
+            check (peakIn (looped.audio, 0.0, 0.05, sr) > 0.3f && peakIn (looped.audio, 0.3, 1.7, sr) < 1.0e-3f
+                       && shot.audio.getNumSamples() > 96000 && shot.audio.getNumSamples() < 96000 + 24000
+                       && peakIn (shot.audio, 0.0, 0.05, sr) < 1.0e-3f,
+                   "Piano roll: a loop's tail wraps round to the start; a one-shot keeps it at the end ("
+                       + juce::String (shot.audio.getNumSamples() - 96000) + " samples of tail)");
+
+            // Envelopes: a slow attack, and a release of 0 that cuts the synth's own fade.
+            NoteClip env;
+            env.bars = 1;
+            NoteClip::Note slow { 60, 0.0, 2.0, 127 };
+            slow.attackMs = 400.0f;
+            NoteClip::Note cut { 64, 2.5, 0.5, 127 };
+            cut.releaseMs = 0.0f;
+            NoteClip::Note plain { 67, 2.5, 0.5, 127 };
+            env.notes = { slow, cut };
+            TestSynth s4;
+            auto shaped = env.render (s4, sr, bpm, 4);
+            const float early = peakIn (shaped.audio, 0.0, 0.02, sr), later = peakIn (shaped.audio, 0.5, 0.9, sr);
+            const float afterCut = peakIn (shaped.audio, 1.51, 1.7, sr);
+            env.notes = { plain };
+            TestSynth s5;
+            auto unshaped = env.render (s5, sr, bpm, 4);
+            check (early < 0.06f && later > 0.9f && afterCut < 1.0e-3f && peakIn (unshaped.audio, 1.51, 1.6, sr) > 0.3f,
+                   "Piano roll: envelopes shape their own note - a 400 ms attack starts quiet (" + juce::String (early, 3)
+                       + "), a release of 0 cuts the fade a plain note keeps");
+            check (NoteClip::envelopeAt (slow, 1000.0, 1000.0, 200.0) == 0.5f && NoteClip::envelopeAt (cut, 1000.0, 250.0, 260.0) == 0.0f,
+                   "Piano roll: the envelope's maths (half way up the attack, nothing after a release of 0)");
+
+            // The controller lane goes to the plug-in.
+            NoteClip lane;
+            lane.bars = 1;
+            lane.notes.push_back ({ 60, 0.0, 4.0, 100 });
+            lane.controller = 1;
+            lane.lane = { { 0.0, 0.0f }, { 4.0, 1.0f } };
+            TestSynth s6;
+            lane.render (s6, sr, bpm, 4);
+            check (s6.cc1.size() > 60 && s6.cc1.front() == 0 && s6.cc1.back() >= 126
+                       && std::is_sorted (s6.cc1.begin(), s6.cc1.end()),
+                   "Piano roll: a drawn mod-wheel lane reaches the plug-in as a rising CC 1 (" + juce::String ((int) s6.cc1.size()) + " values)");
+
+            // A preview loops: its note-offs stay inside the loop.
+            juce::MidiBuffer previewMidi;
+            NoteClip edge;
+            edge.bars = 1;
+            edge.notes.push_back ({ 60, 3.0, 1.0, 100 });
+            edge.addMidi (previewMidi, 24000.0, 0, 96000, [] (const NoteClip::Note&) { return true; }, true, 96000);
+            int offs = 0, lastPos = 0;
+            for (const auto m : previewMidi)
+            {
+                offs += m.getMessage().isNoteOff() ? 1 : 0;
+                lastPos = juce::jmax (lastPos, m.samplePosition);
+            }
+            check (offs == 1 && lastPos < 96000, "Piano roll: the looping preview lets each note go before it comes round");
+
+            // Saved and loaded with the set.
+            NoteClip saved = lane;
+            saved.notes.push_back (slow);
+            saved.notes.back().selected = true;
+            const auto back = NoteClip::fromJson (saved.toJson());
+            check (back.notes.size() == 2 && back.notes[1].attackMs == 400.0f && back.notes[0].releaseMs < 0.0f && back.controller == 1
+                       && back.lane.size() == 2 && back.bars == 1 && ! back.notes[1].selected,
+                   "Piano roll: notes, envelopes and the lane survive saving (the selection doesn't)");
+
+            // The editor, driven by clicks.
+            PianoRoll roll (NoteClip {}, 4, 4, 120.0);
+            roll.setSize (1100, 720);
+            int changes = 0;
+            roll.onChange = [&changes] (const NoteClip&) { ++changes; };
+            roll.clickAt (0.0, 60);
+            roll.clickAt (1.0, 64);
+            roll.clickAt (2.3, 67);   // lands on the 1/16 line before it
+            const auto& made = roll.getClip().notes;
+            const bool threeNotes = made.size() == 3 && made[2].start == 2.25 && made[1].pitch == 64;
+            roll.dragOnGrid (roll.gridPointFor (1.0, 64), roll.gridPointFor (1.5, 65));   // moves the second note
+            const bool moved = roll.getClip().notes.size() == 3 && roll.getClip().notes[1].start == 1.5 && roll.getClip().notes[1].pitch == 65;
+            roll.undo();
+            const bool undone = roll.getClip().notes[1].start == 1.0 && roll.getClip().notes[1].pitch == 64;
+            roll.dragOnGrid (roll.gridPointFor (1.1, 64), roll.gridPointFor (1.1, 64), juce::ModifierKeys::rightButtonModifier);   // right-click deletes
+            const bool erased = roll.getClip().notes.size() == 2;
+            roll.selectAll (false);
+            roll.setVelocityAt (0.0, 40);
+            roll.setEnvelope (120.0, 0.0, 100.0, 300.0);   // nothing selected: every note
+            const auto& now = roll.getClip().notes;
+            check (threeNotes && moved && undone && erased && now[0].velocity >= 38 && now[0].velocity <= 42 && now[1].velocity == 100
+                       && now[0].attackMs == 120.0f && now[1].releaseMs == 300.0f && changes > 5,
+                   "Piano roll: click adds notes on the grid, drag moves, Ctrl+Z undoes, right-click deletes, the lanes set velocity and envelopes");
+
+            // A picture of it, with a chord, a bass line, an envelope and a filter sweep.
+            NoteClip demo;
+            demo.bars = 2;
+            for (int i = 0; i < 4; ++i)
+            {
+                for (int p : { 57, 60, 64 })
+                    demo.notes.push_back ({ p + (i % 2) * 2, i * 2.0, 1.5, 70 + i * 15 });
+                demo.notes.push_back ({ 45 + (i % 2) * 2, i * 2.0 + 0.5, 0.5, 110 });
+            }
+            NoteClip::Note pad { 72, 0.0, 6.0, 90 };
+            pad.attackMs = 800.0f; pad.decayMs = 600.0f; pad.sustain = 0.6f; pad.releaseMs = 900.0f;
+            demo.notes.push_back (pad);
+            demo.controller = 74;
+            demo.lane = { { 0.0, 0.2f }, { 4.0, 0.9f }, { 6.0, 0.5f }, { 8.0, 0.3f } };
+            PianoRoll picture (demo, 4, 4, 120.0);
+            picture.setSize (1100, 720);
+            picture.centreOnNotes();
+            const auto image = picture.createComponentSnapshot (picture.getLocalBounds());
+            const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-piano-roll.png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (image, out), "Piano roll drawn to " + file.getFullPathName());
         }();
 
         report.add ({});

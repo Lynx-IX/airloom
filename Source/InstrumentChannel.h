@@ -265,6 +265,20 @@ public:
     // (sustain pedal up, then all notes off). Message thread.
     void releaseAllNotes();
 
+    // The piano roll's notes, played round and round through the plug-in (a preview, not recorded
+    // apart from what REC would take anyway). Message thread; the audio thread only reads it.
+    struct Preview
+    {
+        juce::MidiBuffer events;   // sample positions within the loop
+        int length = 0;            // samples, at the rate it was made for
+        double sampleRate = 0.0;
+    };
+    void startPreview (std::shared_ptr<const Preview> newPreview);
+    void stopPreview();
+    int previewPosition() const   { return previewPos.load(); }   // samples into the loop, or -1 when stopped
+    // One note from the piano roll's keyboard or a note being drawn. Message thread.
+    void audition (int note, int velocity);   // velocity 0: let it go
+
     // Called for every incoming MIDI message, from the MIDI thread.
     void handleMidi (const juce::String& deviceName, const juce::String& deviceId, const juce::MidiMessage& m);
 
@@ -315,6 +329,13 @@ private:
     juce::MidiBuffer midi;
     double sampleRate = 48000.0;
     int blockSize = 512;
+
+    juce::SpinLock previewLock;                          // guards 'preview' for the audio thread
+    std::shared_ptr<const Preview> preview;
+    int previewAt = 0;                                   // audio thread
+    std::atomic<int> previewPos { -1 };
+    std::atomic<bool> previewEnded { false };            // the audio thread lets the preview's notes go
+    void addPreviewMidi (int numSamples);                // audio thread, into 'midi'
 
     juce::SpinLock configLock;                           // guards the two below for the MIDI thread
     MidiSource midiSource;

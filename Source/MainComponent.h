@@ -28,6 +28,7 @@
 #include "SettingsPanel.h"
 #include "LooperBar.h"
 #include "BottomBarLayout.h"
+#include "PianoRoll.h"
 #include "InstrumentChannel.h"
 #include "LiveSet.h"
 #include "LoopChannel.h"
@@ -400,6 +401,7 @@ private:
     void removeInstrument (int index);
     void showInstrumentMenu (int index);   // its card
     MenuCard::Built instrumentMenu (int index);
+    void showPianoRoll (int instrument);
     static std::vector<MenuCard::Tile> instrumentCardLayout();
     void loadInstrumentPlugin (int index, const juce::PluginDescription& description, const juce::String& state);
     void openEditor (int index);
@@ -581,6 +583,16 @@ private:
     juce::TextButton spaceButton { "SPACE" }, masterFxButton { "FX" };
     std::array<std::unique_ptr<juce::DocumentWindow>, LiveSet::maxInstruments> editorWindows;
     std::array<std::unique_ptr<juce::DocumentWindow>, LiveSet::maxInputs> inputPluginWindows;
+    // Piano rolls open, by instrument uid, and the thread that turns their notes into samples
+    // (through a copy of the instrument, so the one you play is never interrupted).
+    std::map<juce::String, std::unique_ptr<juce::DocumentWindow>> pianoRolls;
+    juce::ThreadPool renderPool { juce::ThreadPoolOptions{}.withNumberOfThreads (1) };
+    std::shared_ptr<std::atomic<bool>> rendersCancelled = std::make_shared<std::atomic<bool>> (false);
+    int instrumentIndex (const juce::String& uid) const;
+    PianoRoll* pianoRollFor (const juce::String& uid);
+    void closePianoRolls();
+    void previewNotes (const juce::String& uid, const NoteClip& clip);
+    void makeSampleFromNotes (const juce::String& uid, const NoteClip& clip);
     std::array<bool, LiveSet::maxInstruments> instrumentLoading {};
     int instrumentGeneration = 0;              // discards plugin loads meant for an earlier set
     std::atomic<int> currentBlockSize { 512 };

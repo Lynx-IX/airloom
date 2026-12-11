@@ -281,6 +281,30 @@ Hosted instruments sit in instrument groups (up to 8 instruments in a set).
 - The plug-in and all its settings are saved with the set and reload when you open it. Instruments also receive the
   set's BPM, so their own synced delays and arpeggiators follow TAP.
 
+### Piano roll: notes made into a sample
+
+Right-click an instrument > **Piano roll...** to write notes for it and turn them into a sample:
+
+- **Notes:** click the grid to add a note (drag to set its length), drag a note to move it, drag its right end to
+  change its length, right-click or double-click to delete it, and shift-drag to select several. Click the keyboard
+  on the left to hear a note. Keys: Delete, Ctrl+A, Ctrl+Z / Ctrl+Y, Ctrl+D (duplicate), the arrows (move;
+  Shift+up/down an octave) and Space (play). *Length* (1 to 16 bars) and *Snap* are at the top.
+- **Velocity:** the stems under the grid; drag one up or down, or drag across several.
+- **Envelope:** Attack, Decay, Sustain and Release shape each note's volume on top of the instrument's own sound.
+  They change the selected notes, or every note when none are selected. Release at the far right leaves the
+  instrument's own release alone; *Plain* takes the envelope off.
+- **Controller lane:** pick a controller (mod wheel, pitch bend, filter cutoff, expression and others) and draw on
+  the lane at the bottom; it's sent to the instrument as the notes play. Right-click the lane to clear it.
+- **PLAY** loops the notes through the instrument and its effects, so you can hear them while you edit. Envelopes
+  are only heard in the sample.
+- **MAKE SAMPLE** plays the notes through a copy of the instrument, with the same sound, while the one you play
+  carries on. The result goes in **Samples**, in the *Piano roll* folder next to your recordings. With **Loop** on it
+  is exactly the chosen length, and what rings on past the end comes round at the start, so it loops smoothly. With
+  Loop off it's a one-shot that keeps its tail. The sample is the instrument's own sound: its effects aren't in it,
+  so give the sample's channel its own.
+
+The notes are saved with the set, so you can come back and change them.
+
 ### Free instruments
 
 No instruments yet, or want more? **? > Free instruments** (the **?** button at the top right; also in the + menu on an instrument group, and a tick box
