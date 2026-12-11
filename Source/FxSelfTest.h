@@ -4372,6 +4372,19 @@ namespace FxSelfTest
             PianoRoll picture (demo, 4, 4, 120.0);
             picture.setSize (1100, 720);
             picture.centreOnNotes();
+            // Playing at beat 2.25, with a chord held on the keyboard: those keys and notes light up.
+            picture.samplesPerBeat = [] { return 24000.0; };
+            picture.playPosition = [] { return 54000; };
+            picture.soundingNotes = []
+            {
+                std::bitset<128> notes;
+                for (int p : { 59, 62, 66, 47 })
+                    notes[(size_t) p] = true;
+                return notes;
+            };
+            picture.setPlaying (true);
+            picture.pollSounding();
+            check (picture.isLit (62) && ! picture.isLit (60), "Piano roll: keys being played light up");
             const auto image = picture.createComponentSnapshot (picture.getLocalBounds());
             const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-piano-roll.png");
             file.deleteFile();
@@ -4436,8 +4449,11 @@ namespace FxSelfTest
             };
             key (true);
             run (20);
+            const bool litWhileDown = engine.soundingNotes()[62] && engine.soundingNotes().count() == 1;
             key (false);
             run (30);
+            check (litWhileDown && engine.soundingNotes().none(),
+                   "Piano roll: the instrument says which notes it's playing (a key down lights, let go goes out)");
             std::vector<NoteClip::Played> played;
             engine.takePlayed (played);
             const bool clicked = peaks[0] > 0.1f && peaks[20] < 1.0e-4f && peaks[47] > 0.1f;   // beat 2 starts in block 46-47

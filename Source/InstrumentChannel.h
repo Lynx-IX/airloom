@@ -288,6 +288,8 @@ public:
     void takePlayed (std::vector<NoteClip::Played>& into);
     // One note from the piano roll's keyboard or a note being drawn. Message thread.
     void audition (int note, int velocity);   // velocity 0: let it go
+    // The notes it's playing now (keys down, the piano roll's loop): the piano roll lights them up. Any thread.
+    std::bitset<128> soundingNotes() const;
 
     // Called for every incoming MIDI message, from the MIDI thread.
     void handleMidi (const juce::String& deviceName, const juce::String& deviceId, const juce::MidiMessage& m);
@@ -352,6 +354,9 @@ private:
     std::array<NoteClip::Played, 2048> playedNotes;
     int clickFrom = -1;                                  // audio thread: the loop position this chunk's click starts at
     void addPreviewMidi (int numSamples);                // audio thread, into 'midi'
+    std::atomic<juce::uint64> soundingLow { 0 }, soundingHigh { 0 };   // notes 0-63 and 64-127 on now
+    void noteSounding (const juce::MidiBuffer& buffer);  // audio thread: what's going into the plug-in
+    void noneSounding()   { soundingLow = 0; soundingHigh = 0; }
     void addPreviewClick (juce::AudioBuffer<float>& out, int startSample, int numSamples);
     double clickBeat = 0.0;
     int clickBar = 4, clickLength = 0;

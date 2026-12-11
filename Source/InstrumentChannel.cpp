@@ -357,6 +357,40 @@ void InstrumentChannel::addPreviewMidi (int numSamples)
     previewPos = previewAt;
 }
 
+void InstrumentChannel::noteSounding (const juce::MidiBuffer& buffer)
+{
+    for (const auto meta : buffer)
+    {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn() || m.isNoteOff())
+        {
+            const int note = m.getNoteNumber();
+            auto& bits = note < 64 ? soundingLow : soundingHigh;
+            const auto bit = (juce::uint64) 1 << (note & 63);
+            if (m.isNoteOn())
+                bits.fetch_or (bit, std::memory_order_relaxed);
+            else
+                bits.fetch_and (~bit, std::memory_order_relaxed);
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            noneSounding();
+        }
+    }
+}
+
+std::bitset<128> InstrumentChannel::soundingNotes() const
+{
+    const juce::uint64 low = soundingLow.load (std::memory_order_relaxed), high = soundingHigh.load (std::memory_order_relaxed);
+    std::bitset<128> notes;
+    for (int i = 0; i < 64; ++i)
+    {
+        notes[(size_t) i] = ((low >> i) & 1) != 0;
+        notes[(size_t) (i + 64)] = ((high >> i) & 1) != 0;
+    }
+    return notes;
+}
+
 void InstrumentChannel::takePlayed (std::vector<NoteClip::Played>& into)
 {
     const auto scope = playedFifo.read (playedFifo.getNumReady());
@@ -398,6 +432,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
         midi.clear();
         collector.removeNextBlockOfMessages (midi, juce::jmax (1, numSamples));
         midi.clear();
+        noneSounding();
         return;
     }
 
@@ -417,6 +452,7 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
         midi.clear();
         collector.removeNextBlockOfMessages (midi, juce::jmax (1, numSamples));
         midi.clear();
+        noneSounding();
         gain.skip (numSamples);
         return;
     }
@@ -441,6 +477,8 @@ void InstrumentChannel::process (juce::AudioBuffer<float>& out, int startSample,
         if (waking && done == 0)
             if (const int held = pedalValue.load(); held > 0)
                 midi.addEvent (juce::MidiMessage::controllerEvent (pedalChannel.load(), 64, held), 0);
+
+        noteSounding (midi);
 
         // A view onto the preallocated buffer at this chunk's length: no allocation.
         juce::AudioBuffer<float> view (pluginBuffer.getArrayOfWritePointers(), pluginChannels, n);

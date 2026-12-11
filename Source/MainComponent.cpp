@@ -6365,6 +6365,12 @@ void MainComponent::showPianoRoll (int i)
             if (const int at = self->instrumentIndex (uid); at >= 0)
                 self->instrumentEngines[(size_t) at]->takePlayed (into);
     };
+    roll->soundingNotes = [safe, uid]
+    {
+        auto* self = safe.getComponent();
+        const int at = self != nullptr ? self->instrumentIndex (uid) : -1;
+        return at >= 0 ? self->instrumentEngines[(size_t) at]->soundingNotes() : std::bitset<128>();
+    };
     roll->onMakeSample = [safe, uid] (const NoteClip& clip)
     {
         if (auto* self = safe.getComponent(); self != nullptr)

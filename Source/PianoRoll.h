@@ -1,12 +1,14 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <bitset>
 #include "NoteClip.h"
 #include "Theme.h"
 
 // The piano roll: notes for an instrument drawn on a grid, with each note's velocity and volume
 // envelope, and one controller lane (a CC or pitch bend). PLAY loops it through the instrument;
-// MAKE SAMPLE renders it (with the envelopes) into the Samples list.
+// MAKE SAMPLE renders it (with the envelopes) into the Samples list. Every key has its name, and
+// keys light up while the instrument plays them (from a keyboard, or the loop).
 //
 //   Grid: click to add a note (drag to set its length), drag a note to move it, drag its right
 //   end to change its length, right-click (or double-click) to delete; shift-drag to select.
@@ -25,6 +27,7 @@ public:
     std::function<void (const NoteClip&)> onMakeSample;
     std::function<void (bool)> onRecord;                   // start or stop keeping what the keyboards play
     std::function<void (std::vector<NoteClip::Played>&)> takePlayed;   // what they played since last asked
+    std::function<std::bitset<128>()> soundingNotes;       // the notes the instrument is playing now
 
     static constexpr int keysWidth = 56, rowHeight = 14, toolbarHeight = 38, envelopeHeight = 34,
                          velocityHeight = 70, laneHeaderHeight = 26, laneHeight = 86;
@@ -173,6 +176,7 @@ public:
         viewport.setScrollBarsShown (true, false);
         updateEnvelopeControls();
         setSize (1100, 720);
+        startTimerHz (30);   // lights the keys being played, even when the loop isn't
     }
 
     ~PianoRoll() override
@@ -200,7 +204,6 @@ public:
         else
         {
             if (onStop) onStop();
-            stopTimer();
             repaintAll();
         }
     }
@@ -324,6 +327,22 @@ public:
         }
         lastPosition = position;
     }
+
+    // Lights up the keys the instrument is playing now (the timer calls it).
+    void pollSounding()
+    {
+        if (! soundingNotes)
+            return;
+        const auto now = soundingNotes();
+        const auto changed = now ^ lit;
+        if (changed.none())
+            return;
+        lit = now;
+        for (int pitch = 0; pitch < 128; ++pitch)
+            if (changed[(size_t) pitch])
+                grid.repaint (0, (127 - pitch) * rowHeight, grid.getWidth(), rowHeight);
+    }
+    bool isLit (int pitch) const   { return juce::isPositiveAndBelow (pitch, 128) && lit[(size_t) pitch]; }
 
     // The vertical scroll: these pitches in the middle (the notes', or around middle C).
     void centreOnNotes()
@@ -501,6 +520,7 @@ private:
     struct Held { juce::int64 at = 0; int velocity = 100; bool released = false; };
     bool recording = false, pedalDown = false, recordedSinceUpdate = false;
     std::map<int, Held> held;
+    std::bitset<128> lit;   // keys the instrument is playing now
     NoteClip recordBefore;
     int recordedCount = 0, lastPosition = -1;
 
@@ -846,42 +866,56 @@ private:
             {
                 const int pitch = 127 - row;
                 const int y = row * rowHeight;
-                g.setColour (isBlack (pitch) ? Theme::background.darker (0.25f) : Theme::background.brighter (0.04f));
+                const bool black = isBlack (pitch), keyLit = owner.isLit (pitch);
+                g.setColour (black ? Theme::background.darker (0.25f) : Theme::background.brighter (0.04f));
                 g.fillRect (keysWidth, y, getWidth() - keysWidth, rowHeight);
+                if (keyLit)   // being played: its row lights faintly too, to see where it goes
+                {
+                    g.setColour (Theme::accent.withAlpha (0.14f));
+                    g.fillRect (keysWidth, y, getWidth() - keysWidth, rowHeight);
+                }
                 if (pitch % 12 == 0)
                 {
                     g.setColour (Theme::panelEdge);
                     g.drawHorizontalLine (y + rowHeight - 1, (float) keysWidth, (float) getWidth());
                 }
-                // The keyboard.
-                g.setColour (isBlack (pitch) ? juce::Colour (0xff1a1a1a) : juce::Colour (0xffd8d8d8));
-                g.fillRect (0, y, isBlack (pitch) ? keysWidth - 18 : keysWidth, rowHeight - (isBlack (pitch) ? 0 : 1));
-                if (pitch % 12 == 0)
-                {
-                    g.setColour (juce::Colour (0xff303030));
-                    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-                    g.drawText ("C" + juce::String (pitch / 12 - 1), 0, y, keysWidth - 4, rowHeight, juce::Justification::centredRight, false);
-                }
+                // The keyboard, with every key's name (C bold) and the keys being played lit up.
+                const int keyWidth = black ? keysWidth - 18 : keysWidth;
+                g.setColour (keyLit ? (black ? Theme::accent.darker (0.35f) : Theme::accent)
+                                 : (black ? juce::Colour (0xff1a1a1a) : juce::Colour (0xffd8d8d8)));
+                g.fillRect (0, y, keyWidth, rowHeight - (black ? 0 : 1));
+                const bool isC = pitch % 12 == 0;
+                g.setColour (keyLit ? juce::Colour (0xff101010)
+                                 : black ? juce::Colour (0xff9a9a9a) : juce::Colour (isC ? 0xff303030 : 0xff6a6a6a));
+                g.setFont (juce::FontOptions (isC ? 10.0f : 9.0f, isC ? juce::Font::bold : juce::Font::plain));
+                g.drawText (noteName (pitch), 0, y, keyWidth - 4, rowHeight, juce::Justification::centredRight, false);
             }
             owner.drawBeatLines (g, getWidth(), clipBox.getY(), clipBox.getHeight());
+
+            // Where the loop is, in beats (or -1): the notes it's playing now light up.
+            double nowBeat = -1.0;
+            if (owner.playing && owner.playPosition && owner.samplesPerBeat)
+                if (const int position = owner.playPosition(); position >= 0)
+                    if (const double spb = owner.samplesPerBeat(); spb > 0.0)
+                        nowBeat = position / spb;
 
             for (const auto& n : owner.clip.notes)
             {
                 const auto r = rectFor (n);
                 if (! r.intersects (clipBox))
                     continue;
-                g.setColour (owner.noteColour (n));
+                const bool sounding = nowBeat >= n.start && nowBeat < n.end();
+                g.setColour (sounding ? owner.noteColour (n).brighter (0.7f) : owner.noteColour (n));
                 g.fillRoundedRectangle (r.toFloat(), 3.0f);
                 if (n.hasEnvelope())
                     drawEnvelope (g, n, r);
                 g.setColour (n.selected ? juce::Colours::white : juce::Colours::black.withAlpha (0.5f));
                 g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 3.0f, n.selected ? 1.5f : 1.0f);
-                if (r.getWidth() > 30)
+                if (r.getWidth() > 22)
                 {
                     g.setColour (Theme::background.withAlpha (0.85f));
                     g.setFont (juce::FontOptions (10.0f));
-                    g.drawText (juce::String (PadNames[n.pitch % 12]) + juce::String (n.pitch / 12 - 1), r.reduced (3, 0),
-                                juce::Justification::centredLeft, false);
+                    g.drawText (noteName (n.pitch), r.reduced (3, 0), juce::Justification::centredLeft, false);
                 }
             }
             // Keys held while recording, growing to where the loop is now.
@@ -930,6 +964,7 @@ private:
             g.setColour (Theme::background.withAlpha (0.8f));
             g.strokePath (p, juce::PathStrokeType (1.4f));
         }
+        static juce::String noteName (int pitch)   { return juce::String (PadNames[pitch % 12]) + juce::String (pitch / 12 - 1); }
         static inline const char* const PadNames[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
 
         void mouseDown (const juce::MouseEvent& e) override   { owner.grabKeyboardFocus(); press (e.getPosition(), e.mods); }
@@ -1336,6 +1371,7 @@ private:
     {
         if (recording)
             pollRecording();
+        pollSounding();
         if (playing)
             repaintAll();
     }

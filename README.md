@@ -289,6 +289,9 @@ Right-click an instrument > **Piano roll...** to write notes for it and turn the
   change its length, right-click or double-click to delete it, and shift-drag to select several. Click the keyboard
   on the left to hear a note. Keys: Delete, Ctrl+A, Ctrl+Z / Ctrl+Y, Ctrl+D (duplicate), the arrows (move;
   Shift+up/down an octave), Space (play) and R (record). *Length* (1 to 16 bars) and *Snap* are at the top.
+  Every key on the left has its note name (middle C is C4), and so does every note wide enough to hold it. The
+  keys light up, with a faint stripe across their row, while the instrument plays them, from your keyboard or the
+  loop, so you can see where a note you're playing goes. While the loop plays, the notes under the line glow.
 - **Velocity:** the stems under the grid; drag one up or down, or drag across several.
 - **Envelope:** Attack, Decay, Sustain and Release shape each note's volume on top of the instrument's own sound.
   They change the selected notes, or every note when none are selected. Release at the far right leaves the
