@@ -743,6 +743,12 @@ on either changes both. Keep pressing to go back to *on its own*. The positions 
   light up while armed. *Clear all MIDI* brings these back.
 - Its buttons light up for whatever they're assigned to (mutes, play buttons, ARM), and it's never treated as a
   keyboard, so it doesn't play instruments.
+- **Three pages:** BANK LEFT and BANK RIGHT step between them. Page 1 lights BANK LEFT, page 2 lights both, page 3
+  lights BANK RIGHT. A knob, fader or button learned on the MIDI Mix works on the page it was learned on, so each one
+  can do three jobs: go to a page, then right-click something in Airloom > Learn and move the control. The master
+  fader works on every page. After a page change, faders and knobs pick up (move each one to its on-screen position
+  first), and the buttons' lights show that page. Assignments made before 0.9.66 are on page 1. Airloom always
+  starts on page 1.
 
 ## Telling the developer (F9)
 

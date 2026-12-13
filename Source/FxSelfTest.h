@@ -1322,6 +1322,47 @@ namespace FxSelfTest
             check (targets.contains ("rec") && pad.isEmpty(), "The Fire's REC button starts a loop; its pads stay free for playing");
         }
 
+        // ---- The MIDI Mix's three pages ----
+        {
+            MidiMap map;
+            auto cc = [] (int n) { return juce::MidiMessage::controllerEvent (1, n, 64); };
+            auto note = [] (int n) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) 100); };
+            const bool armOnOne = map.findTargets ("MIDI Mix", note (3)).contains ("arm.0");
+            map.bind ("grp.a.fader", { "MIDI Mix", false, 19, 0 });   // learned on page 1
+            map.setMidiMixPage (2);
+            map.bind ("grp.b.fader", { "MIDI Mix", false, 19, 0 });   // the same fader on page 2
+            map.bind ("fx.in.0.reverbMix", { "MIDI Mix", false, 16, 0 });
+            const auto onTwo = map.findTargets ("MIDI Mix", cc (19));
+            const bool pageTwo = onTwo.size() == 1 && onTwo[0] == "grp.b.fader" && map.findTargets ("MIDI Mix", note (3)).isEmpty()
+                              && map.findTargets ("MIDI Mix", cc (62)).contains ("fader.master")   // the master fader: every page
+                              && map.get ("grp.a.fader").page == 1 && map.get ("grp.b.fader").describe().endsWith (", page 2");
+            map.setMidiMixPage (3);
+            const bool pageThree = map.findTargets ("MIDI Mix", cc (19)).isEmpty() && map.findTargets ("MIDI Mix", cc (16)).isEmpty()
+                                && map.findTargets ("MIDI Mix", cc (62)).contains ("fader.master");
+            map.setMidiMixPage (9);
+            const bool clamped = map.getMidiMixPage() == 3;
+            map.setMidiMixPage (1);
+            const auto onOne = map.findTargets ("MIDI Mix", cc (19));
+            const bool backToOne = onOne.size() == 1 && onOne[0] == "grp.a.fader";
+            map.bind ("tap", { "Keystation", false, 19, 0 });   // other controllers have no pages
+            const bool otherNoPage = map.get ("tap").page == 0 && map.findTargets ("Keystation", cc (19)).contains ("tap");
+
+            // Saved and read back; a map saved before pages puts the MIDI Mix's controls on page 1
+            // (its master fader on every page), and forgets anything on the BANK buttons.
+            MidiMap reread;
+            reread.addFromXml (*map.toXml());
+            const bool kept = reread.get ("grp.b.fader").page == 2 && reread.get ("grp.a.fader").page == 1 && reread.get ("tap").page == 0;
+            auto old = juce::parseXML ("<MidiMap><Bind target=\"grp.x.fader\" device=\"MIDI Mix\" note=\"0\" number=\"20\" channel=\"0\"/>"
+                                       "<Bind target=\"fader.master\" device=\"MIDI Mix\" note=\"0\" number=\"62\" channel=\"0\"/>"
+                                       "<Bind target=\"scene.next\" device=\"MIDI Mix\" note=\"1\" number=\"26\" channel=\"0\"/></MidiMap>");
+            MidiMap older;
+            older.fromXml (*old);
+            const bool upgraded = older.get ("grp.x.fader").page == 1 && older.get ("fader.master").page == 0 && ! older.get ("scene.next").isValid();
+            check (armOnOne && pageTwo && pageThree && clamped && backToOne && otherNoPage && kept && upgraded,
+                   "MIDI Mix pages: one fader does a different job on each of 3 pages, the master fader works on all, "
+                   "pages are saved, older maps go on page 1");
+        }
+
         // ---- MIDI assignments travel with the set ----
         {
             auto set = LiveSet::makeDefault();

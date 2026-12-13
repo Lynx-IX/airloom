@@ -9,8 +9,13 @@ struct MidiBinding
     bool isNote = false;
     int number = -1;        // CC or note number
     int channel = 0;        // 1-16, or 0 = any
+    // The MIDI Mix's page (1-3, picked with its BANK buttons) this works on; 0 = every page (and
+    // every other controller). -1 = not said: bind() makes it the page the MIDI Mix is on now.
+    int page = -1;
 
     bool isValid() const    { return number >= 0; }
+    bool isMidiMix() const;
+    bool onPage (int midiMixPage) const   { return page <= 0 || page == midiMixPage; }
     bool matches (const juce::String& deviceName, const juce::MidiMessage& m) const;
     juce::String describe() const;
 };
@@ -19,6 +24,10 @@ struct MidiBinding
 // "ch.<uid>.play". Nothing is assigned to groups or channels automatically:
 // right-click a control to learn one. Only the MidiMix master fader, the
 // first two REC ARM buttons and the Fire's REC button start assigned.
+//
+// The MidiMix has three pages, picked with its BANK LEFT / RIGHT buttons (page 1: LEFT lit,
+// page 2: both, page 3: RIGHT). A control learned on it works on the page it was learned on,
+// so each knob, fader and button can do three jobs; its master fader works on every page.
 //
 // Targets for a set's channels and groups ("ch." and "grp.") are saved with
 // the set, as are effect knobs on them and on Space ("fx.ch.<uid>.reverbMix",
@@ -67,6 +76,14 @@ public:
     void fromXml (const juce::XmlElement& xml);
 
     static constexpr const char* midiMixName = "MIDI Mix";
+    static constexpr int midiMixBankLeftNote = 25, midiMixBankRightNote = 26;   // lights: the same notes back
+    static constexpr int midiMixPages = 3;
+    static bool isMidiMix (const juce::String& deviceName)
+    {
+        return deviceName.removeCharacters (" ").containsIgnoreCase (juce::String (midiMixName).removeCharacters (" "));
+    }
+    int getMidiMixPage() const   { return midiMixPage; }
+    void setMidiMixPage (int page)   { midiMixPage = juce::jlimit (1, midiMixPages, page); }
     static constexpr const char* fireName = "FIRE";
     static constexpr int fireRecNote = 53;   // the Akai Fire's REC button (its light is CC 53)
     static constexpr int firePlayNote = 51;  // its PLAY button: Airloom's beat light (CC 51)
@@ -106,4 +123,12 @@ public:
 
 private:
     std::map<juce::String, MidiBinding> bindings;
+    int midiMixPage = 1;
+
+    // A binding read from a file: one saved before pages works on page 1 (the master fader on all).
+    static MidiBinding fromXmlElement (const juce::XmlElement& e);
+    static bool isBankButton (const MidiBinding& b)
+    {
+        return b.isNote && b.isMidiMix() && (b.number == midiMixBankLeftNote || b.number == midiMixBankRightNote);
+    }
 };

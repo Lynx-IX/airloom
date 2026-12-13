@@ -533,6 +533,7 @@ private:
     void applyFaderMidi (const juce::String& target, ChannelStrip& strip, float proportion);
     void showLearnMenu (const juce::String& target, const juce::String& label);
     void updateMidiLeds (bool allOff = false);
+    void setMidiMixPage (int page);   // its BANK buttons: page 1-3, lit LEFT / both / RIGHT
     void saveMidiMap();
 
     void timerCallback() override;

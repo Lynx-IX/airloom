@@ -18,13 +18,19 @@ bool MidiBinding::matches (const juce::String& deviceName, const juce::MidiMessa
     return m.isController() && m.getControllerNumber() == number;
 }
 
+bool MidiBinding::isMidiMix() const
+{
+    return device.isNotEmpty() && MidiMap::isMidiMix (device);
+}
+
 juce::String MidiBinding::describe() const
 {
     if (! isValid())
         return "not assigned";
 
     return (isNote ? "Note " : "CC ") + juce::String (number)
-         + (device.isNotEmpty() ? " on " + device : juce::String());
+         + (device.isNotEmpty() ? " on " + device : juce::String())
+         + (page > 0 ? ", page " + juce::String (page) : juce::String());
 }
 
 //==============================================================================
@@ -32,12 +38,12 @@ void MidiMap::setDefaults()
 {
     bindings.clear();
 
-    // Akai MidiMix factory settings for the master fader.
-    bind ("fader.master", { midiMixName, false, 62, 0 });
+    // Akai MidiMix factory settings for the master fader (on every page).
+    bind ("fader.master", { midiMixName, false, 62, 0, 0 });
 
-    // The first two REC ARM buttons arm the two inputs.
-    bind ("arm.0", { midiMixName, true, 3, 0 });
-    bind ("arm.1", { midiMixName, true, 6, 0 });
+    // The first two REC ARM buttons arm the two inputs (on page 1).
+    bind ("arm.0", { midiMixName, true, 3, 0, 1 });
+    bind ("arm.1", { midiMixName, true, 6, 0, 1 });
 
     // The Fire's REC button records a loop.
     bind ("rec", { fireName, true, fireRecNote, 0 });
@@ -45,12 +51,19 @@ void MidiMap::setDefaults()
 
 void MidiMap::bind (const juce::String& target, MidiBinding binding)
 {
-    // One hardware control drives one target, so drop any other use of it.
+    // On the MidiMix: the page it's on now (its master fader: every page). Elsewhere, no pages.
+    if (! binding.isMidiMix())
+        binding.page = 0;
+    else if (binding.page < 0)
+        binding.page = target == "fader.master" ? 0 : midiMixPage;
+
+    // One hardware control drives one target (on a page), so drop any other use of it there.
     for (auto it = bindings.begin(); it != bindings.end();)
     {
         const auto& b = it->second;
+        const bool samePage = b.page <= 0 || binding.page <= 0 || b.page == binding.page;
         if (b.isNote == binding.isNote && b.number == binding.number
-            && b.channel == binding.channel && b.device == binding.device)
+            && b.channel == binding.channel && b.device == binding.device && samePage)
             it = bindings.erase (it);
         else
             ++it;
@@ -69,7 +82,7 @@ juce::StringArray MidiMap::findTargets (const juce::String& deviceName, const ju
 {
     juce::StringArray targets;
     for (auto& [target, binding] : bindings)
-        if (binding.matches (deviceName, m))
+        if (binding.matches (deviceName, m) && binding.onPage (midiMixPage))
             targets.add (target);
     return targets;
 }
@@ -99,6 +112,8 @@ std::unique_ptr<juce::XmlElement> MidiMap::toXml (const std::function<bool (cons
         e->setAttribute ("note", b.isNote);
         e->setAttribute ("number", b.number);
         e->setAttribute ("channel", b.channel);
+        if (b.page > 0)
+            e->setAttribute ("page", b.page);
     }
     return xml;
 }
@@ -113,8 +128,19 @@ void MidiMap::addFromXml (const juce::XmlElement& xml, const std::function<bool 
 {
     for (auto* e : xml.getChildWithTagNameIterator ("Bind"))
         if (include (e->getStringAttribute ("target")))
-            bindings[e->getStringAttribute ("target")] = { e->getStringAttribute ("device"), e->getBoolAttribute ("note"),
-                                                           e->getIntAttribute ("number", -1), e->getIntAttribute ("channel") };
+            if (const auto b = fromXmlElement (*e); ! isBankButton (b))
+                bindings[e->getStringAttribute ("target")] = b;
+}
+
+MidiBinding MidiMap::fromXmlElement (const juce::XmlElement& e)
+{
+    MidiBinding b { e.getStringAttribute ("device"), e.getBoolAttribute ("note"),
+                    e.getIntAttribute ("number", -1), e.getIntAttribute ("channel"), e.getIntAttribute ("page", -1) };
+    if (! b.isMidiMix())
+        b.page = 0;
+    else if (b.page < 0)   // saved before the MidiMix had pages
+        b.page = e.getStringAttribute ("target") == "fader.master" ? 0 : 1;
+    return b;
 }
 
 bool MidiMap::usesControl (const MidiBinding& b) const
@@ -126,7 +152,8 @@ bool MidiMap::usesControl (const MidiBinding& b) const
         const bool sameDevice = device.isEmpty() || otherDevice.isEmpty()
                              || device.containsIgnoreCase (otherDevice) || otherDevice.containsIgnoreCase (device);
         const bool sameChannel = b.channel == 0 || other.channel == 0 || b.channel == other.channel;
-        if (other.isValid() && other.isNote == b.isNote && other.number == b.number && sameChannel && sameDevice)
+        const bool samePage = b.page <= 0 || other.page <= 0 || b.page == other.page;
+        if (other.isValid() && other.isNote == b.isNote && other.number == b.number && sameChannel && sameDevice && samePage)
             return true;
     }
     return false;
@@ -138,9 +165,8 @@ int MidiMap::fillGapsFromXml (const juce::XmlElement& xml, const std::function<b
     for (auto* e : xml.getChildWithTagNameIterator ("Bind"))
     {
         const auto target = e->getStringAttribute ("target");
-        const MidiBinding b { e->getStringAttribute ("device"), e->getBoolAttribute ("note"),
-                              e->getIntAttribute ("number", -1), e->getIntAttribute ("channel") };
-        if (include (target) && b.isValid() && ! get (target).isValid() && ! usesControl (b))
+        const auto b = fromXmlElement (*e);
+        if (include (target) && b.isValid() && ! isBankButton (b) && ! get (target).isValid() && ! usesControl (b))
         {
             bindings[target] = b;
             ++added;
@@ -151,9 +177,5 @@ int MidiMap::fillGapsFromXml (const juce::XmlElement& xml, const std::function<b
 
 void MidiMap::addFromXml (const juce::XmlElement& xml)
 {
-    for (auto* e : xml.getChildWithTagNameIterator ("Bind"))
-        bindings[e->getStringAttribute ("target")] = { e->getStringAttribute ("device"),
-                                                       e->getBoolAttribute ("note"),
-                                                       e->getIntAttribute ("number", -1),
-                                                       e->getIntAttribute ("channel") };
+    addFromXml (xml, [] (const juce::String&) { return true; });
 }

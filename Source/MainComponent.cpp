@@ -6585,7 +6585,7 @@ juce::StringArray MainComponent::midiDeviceLines() const
         if (d.name.containsIgnoreCase (MidiMap::fireName))
             does.add ("Akai Fire: pads, NOTE / DRUM / PERFORM pages");
         else if (squashed.containsIgnoreCase (juce::String (MidiMap::midiMixName).removeCharacters (" ")))
-            does.add ("MIDI Mix: faders, mutes and REC ARM");
+            does.add ("MIDI Mix: faders, mutes and REC ARM, 3 pages (BANK buttons), on page " + juce::String (midiMap.getMidiMixPage()));
         juce::StringArray plays;
         for (int i = 0; i < (int) liveSet.instruments.size(); ++i)
         {
@@ -9643,6 +9643,19 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
 
     const bool pressed = (m.isNoteOn() && m.getVelocity() > 0) || (m.isController() && m.getControllerValue() >= 64);
 
+    // The MIDI Mix's BANK LEFT / RIGHT buttons pick its page (even while learning, to learn on another page).
+    if (MidiMap::isMidiMix (device) && m.isNoteOnOrOff()
+        && (m.getNoteNumber() == MidiMap::midiMixBankLeftNote || m.getNoteNumber() == MidiMap::midiMixBankRightNote))
+    {
+        if (pressed)
+            setMidiMixPage (midiMap.getMidiMixPage() + (m.getNoteNumber() == MidiMap::midiMixBankRightNote ? 1 : -1));
+        // Its lights again, in case the button changed its own light.
+        ledState.erase (MidiMap::midiMixBankLeftNote);
+        ledState.erase (MidiMap::midiMixBankRightNote);
+        updateMidiLeds();
+        return;
+    }
+
     // On a Fire, SHIFT + ALT steps its pads through the light show: spectrum, glow, back to the key.
     if (device.containsIgnoreCase (MidiMap::fireName) && m.isNoteOnOrOff())
     {
@@ -9767,7 +9780,7 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
             takeover.erase (learnTarget);
             if (learnTarget == "bpm")
                 tempoKnobHeld = false;
-            infoMessage = learnLabel + " is on " + binding.describe()
+            infoMessage = learnLabel + " is on " + midiMap.get (learnTarget).describe()
                         + (isFader ? " - it picks up when the control reaches the on-screen position" : juce::String());
             learnTarget.clear();
             saveMidiMap();
@@ -10051,6 +10064,25 @@ void MainComponent::showLearnMenu (const juce::String& target, const juce::Strin
     });
 }
 
+void MainComponent::setMidiMixPage (int page)
+{
+    const int before = midiMap.getMidiMixPage();
+    midiMap.setMidiMixPage (page);
+    const int now = midiMap.getMidiMixPage();
+    if (now != before)
+        takeover.clear();   // its faders and knobs now move other things: each picks up again
+    int learned = 0;
+    for (const auto& t : midiMap.getTargets())
+        if (const auto b = midiMap.get (t); b.isMidiMix() && b.page == now)
+            ++learned;
+    infoMessage = "MIDI Mix page " + juce::String (now) + " of " + juce::String (MidiMap::midiMixPages) + ": "
+                + (learned == 0 ? juce::String ("nothing learned here yet - right-click a control > Learn, then move one")
+                                : juce::String (learned) + (learned == 1 ? " control" : " controls"))
+                + "   (BANK LEFT / RIGHT change page)";
+    updateMidiLeds();
+    repaint();
+}
+
 void MainComponent::updateMidiLeds (bool allOff)
 {
     if (ledOutput == nullptr)
@@ -10062,10 +10094,13 @@ void MainComponent::updateMidiLeds (bool allOff)
     auto want = [&] (const juce::String& target, bool lit)
     {
         const auto b = midiMap.get (target);
-        if (b.isValid() && b.isNote
+        if (b.isValid() && b.isNote && b.onPage (midiMap.getMidiMixPage())
             && (b.device.isEmpty() || b.device.removeCharacters (" ").containsIgnoreCase ("MIDIMix")))
             wanted[b.number] = wanted[b.number] || lit;
     };
+    // Its page: 1 lights BANK LEFT, 2 both, 3 BANK RIGHT.
+    wanted[MidiMap::midiMixBankLeftNote] = midiMap.getMidiMixPage() <= 2;
+    wanted[MidiMap::midiMixBankRightNote] = midiMap.getMidiMixPage() >= 2;
 
     for (const auto& lg : liveSet.liveGroups)
         want ("live." + lg.uid + ".mute", ! lg.muted);
@@ -10936,7 +10971,10 @@ void MainComponent::paint (juce::Graphics& g)
 
     if (learnTarget.isNotEmpty())
     {
-        message = "MIDI LEARN: move or press a control for " + learnLabel + "   (Esc to cancel)";
+        message = "MIDI LEARN: move or press a control for " + learnLabel
+                + (ledOutput != nullptr ? "   (on the MIDI Mix: page " + juce::String (midiMap.getMidiMixPage()) + ", BANK buttons change it)"
+                                        : juce::String())
+                + "   (Esc to cancel)";
         colour = Theme::warn;
     }
     else if (errorMessage.isNotEmpty())
