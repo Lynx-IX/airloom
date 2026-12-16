@@ -4936,7 +4936,7 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
             remix.addItem (600 + p, Remix::name (p));
     };
     presets ("Favourites", { Remix::shuffleBar, Remix::surprise, Remix::halfTime, Remix::stutterFill, Remix::reverseTail, Remix::boomBap });
-    presets ("Grooves", { Remix::doubleTime, Remix::fourFloor, Remix::jungle, Remix::trapHats });
+    presets ("Grooves", { Remix::doubleTime, Remix::fourFloor, Remix::jungle, Remix::drumAndBass, Remix::trapHats });
     presets ("Fills (at the end of the loop)", { Remix::snareRoll, Remix::dropOut, Remix::tapeStop });
     presets ("Feel", { Remix::skipSwing, Remix::ghostNotes, Remix::pitched, Remix::reverseSprinkle, Remix::mirror });
     presets ("Vocals, melodies, pads", { Remix::glitch, Remix::stutterVocal, Remix::reverseSwells });
@@ -7537,7 +7537,8 @@ void MainComponent::autoChop (int row, int slot, int preset, int replaceId)
 
     const auto folder = recordingsFolder().getChildFile ("Auto-chops");
     juce::Component::SafePointer<MainComponent> safe (this);
-    loader.addJob ([safe, formats = &formatManager, file = s.file, reversed = s.reverse, shape = s.shape, beats = s.beats,
+    loader.addJob ([safe, formats = &formatManager, file = s.file, reversed = s.reverse, shape = s.shape,
+                    beats = preset == Remix::drumAndBass ? s.beats / speedFactor (s.speed) : s.beats,   // a fast groove: from the loop at its normal speed
                     bpm = liveSet.bpm, bpb = liveSet.beatsPerBar, id = s.id, preset, replaceId, name, folder,
                     seed = juce::Random::getSystemRandom().nextInt64()]
     {
@@ -7567,6 +7568,7 @@ void MainComponent::autoChop (int row, int slot, int preset, int replaceId)
             src.to = to;
             src.beats = loopBeats;
             src.beatsPerBar = bpb;
+            src.heardBpm = beats > 0.0 ? bpm : 0.0;
             src.hits = Chopper::byHits (clip->data, sr, from, to, 256, 0.06);
             juce::Random rnd (seed);
             LoopClip out;

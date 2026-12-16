@@ -3846,6 +3846,29 @@ namespace FxSelfTest
             check (differentTakes == randomOnes, "Auto-chop: Again gives a different take of the random presets ("
                                                      + juce::String (differentTakes) + " of " + juce::String (randomOnes) + ")");
 
+            // Drum and bass: kick and snares on the two-step, double-time in a slow loop.
+            auto placed = [&] (double heard)
+            {
+                src.heardBpm = heard;
+                juce::Random rnd (4);
+                std::vector<double> kicks, snares;
+                for (const auto& e : Remix::recipe (Remix::drumAndBass, src, rnd))
+                    for (const auto& h : src.hits)
+                        if (h.start == e.start && e.gainDb == 0.0f)
+                        {
+                            if (h.kind == Chopper::Kind::kick)  kicks.push_back (e.beat);
+                            if (h.kind == Chopper::Kind::snare) snares.push_back (e.beat);
+                        }
+                src.heardBpm = 0.0;
+                return std::make_pair (kicks, snares);
+            };
+            using Beats = std::vector<double>;
+            const auto fast = placed (174.0), slow = placed (87.0);
+            check (fast.first == Beats { 0.0, 2.5, 4.0, 6.5 } && fast.second == Beats { 1.0, 3.0, 5.0, 7.0 }
+                       && slow.first == Beats { 0.0, 1.25, 2.0, 3.25, 4.0, 5.25, 6.0, 7.25 }
+                       && slow.second == Beats { 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5 },
+                   "Auto-chop: Drum and bass is a two-step at 174 BPM, and the same played double-time at 87");
+
             // Stutter fill: everything up to the last beat is the loop itself, the last beat isn't.
             juce::Random r (3);
             const auto fill = Remix::render (src, Remix::recipe (Remix::stutterFill, src, r));

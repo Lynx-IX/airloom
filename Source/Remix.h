@@ -27,6 +27,8 @@ namespace Remix
         mirror,
         // Vocals, melodies, pads
         glitch, stutterVocal, reverseSwells,
+        // Added later: sets remember a preset by its number, so new ones go last (menus list them where they belong)
+        drumAndBass,
         numPresets
     };
 
@@ -38,7 +40,8 @@ namespace Remix
             "Snare roll build", "Drop-out", "Tape stop",
             "Skip and swing", "Ghost notes", "Pitched", "Reverse sprinkle",
             "Mirror",
-            "Glitch", "Stutter vocal", "Reverse swells"
+            "Glitch", "Stutter vocal", "Reverse swells",
+            "Drum and bass"
         };
         return juce::isPositiveAndBelow (p, (int) numPresets) ? names[p] : "Remix";
     }
@@ -47,7 +50,7 @@ namespace Remix
     inline bool isRandom (int p)
     {
         return p == shuffleBar || p == surprise || p == jungle || p == trapHats || p == skipSwing || p == ghostNotes
-            || p == pitched || p == reverseSprinkle || p == glitch;
+            || p == pitched || p == reverseSprinkle || p == glitch || p == drumAndBass;
     }
 
     // One piece placed in the new loop.
@@ -70,6 +73,7 @@ namespace Remix
         int from = 0, to = 0;     // the loop within the audio
         double beats = 4.0;       // how many beats long it is
         int beatsPerBar = 4;
+        double heardBpm = 0.0;    // the tempo it'll play at, if it follows the set's (0: its own)
         std::vector<Chopper::Chop> hits;   // its hits (Chopper::byHits over the whole loop)
 
         double samplesPerBeat() const   { return (to - from) / juce::jmax (1.0, beats); }
@@ -340,6 +344,33 @@ namespace Remix
                 });
                 if (b.chance (0.6))
                     b.roll (b.snare(), lastBeat, 4, 0.25, -6.0f);
+                break;
+            }
+
+            case drumAndBass:
+            {
+                // The two-step: kick on 1, snares on 2 and 4, a late kick before the last one, with ghost
+                // snares and running hats. It's a fast groove, so a loop under 120 BPM plays it double-time.
+                const double bpm = src.heardBpm > 0.0 ? src.heardBpm : 60.0 * src.sampleRate / src.samplesPerBeat();
+                const double step = bpm >= 120.0 ? 0.25 : 0.125;   // its 16ths, in the loop's beats
+                const int perBar = bpb * 4, total = (int) std::round (B / step);
+
+                // One kick and one snare all through, as a drummer has; the hats vary.
+                const int kick = b.kick(), snare = b.snare();
+                for (int i = 0; i < total; ++i)
+                {
+                    const int bar = i / perBar, s = i % perBar, beat = s / 4;
+                    const double at = i * step;
+                    const bool lastBar = i >= total - perBar, answer = bar % 2 == 1;   // every other bar varies
+                    if (lastBar && s >= perBar - 2)                         b.chop (snare, at, step, s % 2 == 0 ? -7.0f : -3.0f);   // into the loop's start
+                    else if (s % 4 == 0 && beat % 2 == 1)                   b.chop (snare, at);
+                    else if (s == 0 || s == perBar - 6)                     b.chop (kick, at);
+                    else if (answer && s == 2 && b.chance (0.5))            b.chop (kick, at, 0.0, -2.0f);
+                    else if ((s == 7 || s == 9 || s == 15) && b.chance (s == 7 ? 0.75 : 0.45))
+                        b.chop (snare, at, step, -13.0f);
+                    if (s % 2 == 0)                                         b.chop (b.hat(), at, step * 2.0, s % 4 == 2 ? -1.0f : -4.0f, hats);
+                    else if (b.chance (0.25))                               b.chop (b.hat(), at, step, -11.0f, hats);
+                }
                 break;
             }
 
