@@ -43,6 +43,7 @@
 #include "FireVisualizer.h"
 #include "SamplePool.h"
 #include "SetRecorder.h"
+#include "SetSaver.h"
 #include "StageStatus.h"
 
 class MainComponent : public juce::AudioAppComponent,
@@ -51,7 +52,8 @@ class MainComponent : public juce::AudioAppComponent,
                       public juce::DragAndDropTarget,
                       private juce::Timer,
                       private juce::ChangeListener,
-                      private juce::MidiInputCallback
+                      private juce::MidiInputCallback,
+                      private juce::AsyncUpdater
 {
 public:
     MainComponent();
@@ -246,21 +248,24 @@ private:
     int quietSaves = 0;                  // > 0: saves that are performance (scene recalls), never undo steps
     bool applyingUndo = false;
     bool undoCheckPending = false, undoCheckQuiet = false;   // a save since the last check (quiet: performance only)
-    juce::uint32 lastUndoCheckMs = 0;
     void recordUndoPoint();   // compares the set with the last check; an edit keeps the state before it
     static constexpr int undoLimit = 60;
+    static constexpr juce::uint32 undoSettleMs = 300;  // looked at once nothing has changed for this long
     static constexpr juce::uint32 undoMergeMs = 700;   // changes this close together are one step (a knob being dragged)
     void undo();
     void redo();
     void restoreEdit (const juce::String& xmlText);
     void writeSetFile();                                  // now, if there are unsaved changes
-    void backUpSetFile();
+    void saveInBackground();                              // the set file and the session, once changes settle
+    bool setFileNeedsWriting();
+    bool backupIsDue();
+    static void backUpSetFile (const juce::File& file, const juce::String& name);
     bool setHasContent() const;
     void confirmLeavingSet (std::function<void()> then);  // runs 'then' once it's safe to replace the set
     void renameSet();
     void addRecentSet (const juce::File& file);
     juce::StringArray recentSets();
-    bool setFileDirty = false;
+    bool setFileDirty = false, sessionDirty = false;
     juce::uint32 lastChangeMs = 0, lastBackupMs = 0;
     static constexpr juce::uint32 autosaveDelayMs = 1500, backupEveryMs = 10 * 60 * 1000;
     static constexpr int backupsKept = 20;
@@ -539,6 +544,8 @@ private:
     void setMidiMixPage (int page);   // its BANK buttons: page 1-3, lit LEFT / both / RIGHT
     void saveMidiMap();
 
+    void handleAsyncUpdate() override;   // a control moved: handled now, not at the next frame
+    void handleQueuedMidi();
     void timerCallback() override;
     void setZoom (float scale);
     void setBpm (double bpm);
@@ -564,6 +571,7 @@ private:
     void tapTempo();
 
     juce::ApplicationProperties settings;
+    SetSaver saver;   // after settings, which it writes to
     juce::AudioFormatManager formatManager;
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withNumberOfThreads (2) };
 

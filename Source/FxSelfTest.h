@@ -42,6 +42,7 @@
 #include "PianoRoll.h"
 #include "FireSamples.h"
 #include "FireScreen.h"
+#include "SetSaver.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -523,6 +524,49 @@ namespace FxSelfTest
         file.deleteFile();
         juce::FileOutputStream out (file);
         check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "Fire screen pages drawn to " + file.getFullPathName());
+    }
+
+    // ---- Saving in the background: the last change wins, in the set file and the session ----
+    inline void checkSetSaver (const Check& check)
+    {
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("airloom-saver", {});
+        folder.createDirectory();
+        const auto setFile = folder.getChildFile ("Test.airloom");
+        const juce::String state = juce::String::repeatedString ("abcdefgh", 250000);   // 2 MB, like a set with a few synths
+        constexpr int saves = 5;
+        double longest = 0.0;
+        {
+            juce::PropertiesFile::Options options;
+            options.applicationName = "Test";
+            options.filenameSuffix = ".settings";
+            options.folderName = folder.getFullPathName();
+            juce::PropertiesFile settings (folder.getChildFile ("Test.settings"), options);
+            SetSaver saver;
+            for (int i = 1; i <= saves; ++i)
+            {
+                auto xml = std::make_shared<juce::XmlElement> ("LiveSet");
+                xml->setAttribute ("bpm", i);
+                xml->setAttribute ("state", state);
+                const auto start = juce::Time::getMillisecondCounterHiRes();
+                saver.add ([xml, setFile, &settings]
+                {
+                    xml->writeTo (setFile);
+                    SetSaver::writeSession (settings, *xml, setFile);
+                });
+                longest = juce::jmax (longest, juce::Time::getMillisecondCounterHiRes() - start);
+            }
+            saver.finish();
+
+            const auto written = juce::parseXML (setFile);
+            check (written != nullptr && written->getIntAttribute ("bpm") == saves && written->getStringAttribute ("state") == state && longest < 5.0,
+                   "Saving a 2 MB set in the background: the last change is in the file, and asking took " + juce::String (longest, 2) + " ms");
+        }
+        juce::PropertiesFile again (folder.getChildFile ("Test.settings"), {});
+        const auto session = again.getXmlValue ("session");
+        check (session != nullptr && session->getIntAttribute ("bpm") == saves && session->getStringAttribute ("state") == state
+                   && again.getValue ("setFile") == setFile.getFullPathName(),
+               "The session saved in the background is there for next time");
+        folder.deleteRecursively();
     }
 
     inline juce::String run()
@@ -4485,6 +4529,7 @@ namespace FxSelfTest
         checkEffectsCard (check);
         checkFireSamples (check);
         checkFireScreen (check);
+        checkSetSaver (check);
 
         // ---- The FX panel and Settings, for a look ----
         {

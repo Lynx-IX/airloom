@@ -535,9 +535,11 @@ MainComponent::~MainComponent()
     closePianoRolls();
 
     // Keep the instruments' latest settings, then close their windows before the plugins go.
+    cancelPendingUpdate();
     captureInstrumentStates();
     saveSession();
     writeSetFile();   // the last changes, too
+    SetSaver::writeSession (*settings.getUserSettings(), *liveSet.toXml (liveSet.getFolder()), liveSet.file);
     for (int i = 0; i < LiveSet::maxInstruments; ++i)
         closeEditor (i);
     for (auto& w : inputPluginWindows)
@@ -1575,6 +1577,8 @@ void MainComponent::recallScene (int index)
     if (! juce::isPositiveAndBelow (index, (int) liveSet.scenes.size()))
         return;
 
+    if (undoCheckPending && ! undoCheckQuiet)
+        recordUndoPoint();   // an edit made just before is still one
     const juce::ScopedValueSetter<int> quiet (quietSaves, quietSaves + 1);   // a scene is played, not edited
 
     // Finish any morph still going, so this one starts from where things really are.
@@ -2789,6 +2793,7 @@ void MainComponent::saveSetTo (const juce::File& folder, bool moveFiles)
 
     liveSet.file = folder.getChildFile (juce::File::createLegalFileName (folder.getFileName()) + LiveSet::fileExtension);
 
+    saver.finish();   // nothing older may land on top of this
     if (! liveSet.toXml (folder)->writeTo (liveSet.file))
     {
         errorMessage = "Could not write " + liveSet.file.getFullPathName();
@@ -3198,16 +3203,13 @@ void MainComponent::saveSession()
     if (restoring)
         return;
 
-    auto* props = settings.getUserSettings();
-    props->setValue ("session", liveSet.toXml (liveSet.getFolder()).get());
-    props->setValue ("setFile", liveSet.file.getFullPathName());
-
-    // Undo looks at this shortly (the timer, at most four times a second, so dragging a fader stays light).
+    // Only noted here: this runs for every step of a knob, and writing a set with plug-ins in it takes
+    // long enough (22 ms for 2 MB) that steps would queue up. The timer does the work once changes settle.
     undoCheckPending = true;
     if (quietSaves > 0 || applyingUndo)
         undoCheckQuiet = true;
 
-    // The set file follows shortly (the timer writes it once changes settle).
+    sessionDirty = true;
     setFileDirty = true;
     lastChangeMs = juce::Time::getMillisecondCounter();
 }
@@ -3234,7 +3236,6 @@ void MainComponent::recordUndoPoint()
 
     committed = now;
     undoCheckPending = undoCheckQuiet = false;
-    lastUndoCheckMs = juce::Time::getMillisecondCounter();
 }
 
 void MainComponent::updateNotifications()
@@ -3507,10 +3508,10 @@ void MainComponent::restoreEdit (const juce::String& xmlText)
     recordUndoPoint();   // quiet: the restored set is where history now stands
 }
 
-void MainComponent::writeSetFile()
+bool MainComponent::setFileNeedsWriting()
 {
     if (! setFileDirty || restoring || liveSet.file == juce::File())
-        return;
+        return false;
     setFileDirty = false;
 
     // Moved or renamed outside Airloom while open: don't bring the old name back.
@@ -3518,10 +3519,47 @@ void MainComponent::writeSetFile()
     {
         errorMessage = liveSet.file.getFileName() + " was moved or renamed outside Airloom - Set > Save set as new folder to keep this set";
         repaint();
-        return;
+        return false;
     }
+    return true;
+}
 
-    backUpSetFile();
+void MainComponent::saveInBackground()
+{
+    if (restoring)
+        return;
+    const bool toSetFile = setFileNeedsWriting();
+    if (! toSetFile && ! sessionDirty)
+        return;
+    sessionDirty = false;
+
+    saver.add ([safe = juce::Component::SafePointer<MainComponent> (this), props = settings.getUserSettings(),
+                xml = std::shared_ptr<juce::XmlElement> (liveSet.toXml (liveSet.getFolder())),
+                file = liveSet.file, name = liveSet.getName(), toSetFile, backup = toSetFile && backupIsDue()]
+    {
+        if (backup)
+            backUpSetFile (file, name);
+        if (toSetFile && ! xml->writeTo (file))
+            juce::MessageManager::callAsync ([safe, file]
+            {
+                if (auto* self = safe.getComponent())
+                {
+                    self->errorMessage = "Could not save " + file.getFullPathName();
+                    self->repaint();
+                }
+            });
+        SetSaver::writeSession (*props, *xml, file);
+    });
+}
+
+void MainComponent::writeSetFile()
+{
+    saver.finish();   // even with nothing new to write: whoever asks may be about to move the file
+    if (! setFileNeedsWriting())
+        return;
+
+    if (backupIsDue())
+        backUpSetFile (liveSet.file, liveSet.getName());
     if (! liveSet.toXml (liveSet.getFolder())->writeTo (liveSet.file))
     {
         errorMessage = "Could not save " + liveSet.file.getFullPathName();
@@ -3529,20 +3567,23 @@ void MainComponent::writeSetFile()
     }
 }
 
-void MainComponent::backUpSetFile()
+bool MainComponent::backupIsDue()
 {
-    // Before overwriting: a dated copy in Backups, at most every ten minutes, the newest kept.
     const auto now = juce::Time::getMillisecondCounter();
     if (lastBackupMs != 0 && now - lastBackupMs < backupEveryMs)
-        return;
+        return false;
     lastBackupMs = now;
+    return true;
+}
 
-    const auto backups = liveSet.getFolder().getChildFile ("Backups");
+void MainComponent::backUpSetFile (const juce::File& file, const juce::String& name)
+{
+    // Before overwriting: a dated copy in Backups, at most every ten minutes, the newest kept.
+    const auto backups = file.getSiblingFile ("Backups");
     if (! backups.createDirectory())
         return;
-    const auto name = liveSet.getName();
-    const auto extension = liveSet.file.getFileExtension();   // an old .liverig set's backups stay .liverig
-    liveSet.file.copyFileTo (backups.getChildFile (name + " " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S")
+    const auto extension = file.getFileExtension();   // an old .liverig set's backups stay .liverig
+    file.copyFileTo (backups.getChildFile (name + " " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S")
                                                    + extension));
 
     auto old = backups.findChildFiles (juce::File::findFiles, false, juce::File::createLegalFileName (name) + " *" + extension);
@@ -9547,6 +9588,35 @@ void MainComponent::handleIncomingMidiMessage (juce::MidiInput* source, const ju
     // Controls are handled on the message thread: queue them.
     const juce::SpinLock::ScopedLockType sl (midiWriteLock);
     midiFifo.write (1).forEach ([&] (int index) { midiQueue[(size_t) index] = { device, m }; });
+    triggerAsyncUpdate();
+}
+
+void MainComponent::handleAsyncUpdate()
+{
+    if (isTimerRunning())   // not while starting up or closing
+        handleQueuedMidi();
+}
+
+void MainComponent::handleQueuedMidi()
+{
+    std::vector<PendingMidi> incoming;
+    midiFifo.read (midiFifo.getNumReady()).forEach ([&] (int index) { incoming.push_back (midiQueue[(size_t) index]); });
+
+    // Steps of one knob that arrived together: only where it got to matters. Kept all the same: full and
+    // zero (buttons send those), and a Fire's knobs, where each step counts.
+    auto superseded = [&incoming] (size_t i)
+    {
+        if (i + 1 >= incoming.size() || incoming[i].device.containsIgnoreCase (MidiMap::fireName))
+            return false;
+        const auto& m = incoming[i].message;
+        const auto& next = incoming[i + 1].message;
+        return m.isController() && next.isController() && incoming[i].device == incoming[i + 1].device
+            && m.getChannel() == next.getChannel() && m.getControllerNumber() == next.getControllerNumber()
+            && m.getControllerValue() > 0 && m.getControllerValue() < 127;
+    };
+    for (size_t i = 0; i < incoming.size(); ++i)
+        if (! superseded (i))
+            handleMidi (incoming[i].device, incoming[i].message);
 }
 
 void MainComponent::enableMidiInputs()
@@ -10582,9 +10652,10 @@ void MainComponent::timerCallback()
     updateFireLightShow();
     updateNotifications();
 
-    if (setFileDirty && juce::Time::getMillisecondCounter() - lastChangeMs > autosaveDelayMs)
-        writeSetFile();
-    if (undoCheckPending && juce::Time::getMillisecondCounter() - lastUndoCheckMs > 250)
+    const auto sinceChange = juce::Time::getMillisecondCounter() - lastChangeMs;
+    if ((setFileDirty || sessionDirty) && sinceChange > autosaveDelayMs)
+        saveInBackground();
+    if (undoCheckPending && sinceChange > undoSettleMs)
         recordUndoPoint();
 
     // An effect that ran away was emptied on the audio thread; say so and keep a record.
@@ -10619,11 +10690,7 @@ void MainComponent::timerCallback()
         }
     }
 
-    std::vector<PendingMidi> incoming;
-    midiFifo.read (midiFifo.getNumReady()).forEach ([&] (int index) { incoming.push_back (midiQueue[(size_t) index]); });
-
-    for (auto& p : incoming)
-        handleMidi (p.device, p.message);
+    handleQueuedMidi();
 
     const bool feeding = visuals.isEnabled();
     if (feeding)
@@ -10681,7 +10748,10 @@ void MainComponent::timerCallback()
                                              [] (const LiveSet::Input& in) { return in.insertXml.isNotEmpty(); })
                              || std::any_of (liveSet.rows.begin(), liveSet.rows.end(), [] (const Row& r) { return ! r.insert.isEmpty(); })
                              || ! liveSet.masterInsert.isEmpty();
-    if ((! liveSet.instruments.empty() || anyInputPlugin) && juce::Time::getMillisecondCounter() - lastStateCapture > 30000)
+    // Asking a big plug-in for them takes a moment, so it waits for a pause in what's being moved (two minutes at most).
+    const auto sinceCapture = juce::Time::getMillisecondCounter() - lastStateCapture;
+    if ((! liveSet.instruments.empty() || anyInputPlugin)
+        && sinceCapture > 30000 && (juce::Time::getMillisecondCounter() - lastChangeMs > 1000 || sinceCapture > 120000))
     {
         captureInstrumentStates();
         saveSession();
