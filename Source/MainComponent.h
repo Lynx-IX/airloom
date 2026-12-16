@@ -376,6 +376,7 @@ private:
     void showFxPanel (juce::Component& anchor, const juce::String& title, const FxSettings& fx, juce::Colour colour,
                       std::function<void (const FxSettings&)> onChange, const juce::String& owner,
                       FxPanel::Kind kind = FxPanel::Kind::channel);
+    const FxChain* fxChainOf (const juce::String& owner);
     juce::Component::SafePointer<FxPanel> openFxPanel;   // the effects panel showing, if any
     juce::String openFxOwner;
 

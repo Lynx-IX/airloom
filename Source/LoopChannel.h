@@ -91,6 +91,13 @@ public:
     // The row's effects, applied to everything in it before the row fader.
     FxChain& getFx()   { return fx; }
 
+    // The chain one owner's own effects run in just now, if it has one (message thread; to compare with).
+    const FxChain* fxOfOwner (int owner) const
+    {
+        const int slot = fxSlotFor (owner);
+        return slot >= 0 ? &channelFx[(size_t) slot] : nullptr;
+    }
+
     // An effect plug-in on the whole row, after its built-in effects.
     PluginInsert& getInsert()   { return insert; }
 

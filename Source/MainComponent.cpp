@@ -8251,6 +8251,7 @@ void MainComponent::showFxPanel (juce::Component& anchor, const juce::String& ti
     {
         showLearnMenu ("fx." + owner + "." + name, title + " " + label.toLowerCase());
     };
+    panel->chain = [this, owner] { return fxChainOf (owner); };
     openFxPanel = panel.get();
     openFxOwner = owner;
     juce::CallOutBox::launchAsynchronously (std::move (panel), anchor.getScreenBounds(), nullptr);
@@ -8281,6 +8282,33 @@ const FxSettings* MainComponent::fxSettingsOf (const juce::String& owner) const
             for (const auto& s : r.slots)
                 if (s.uid == uid)
                     return &s.fx;
+    return nullptr;
+}
+
+// The chain an owner's effects play through (none for Space, or a channel whose effects are all off).
+const FxChain* MainComponent::fxChainOf (const juce::String& owner)
+{
+    const auto uid = owner.fromFirstOccurrenceOf (".", false, false);
+    const int index = owner.getTrailingIntValue();
+    if (owner.startsWith ("in."))
+        return index < (int) liveSet.inputs.size() ? &inputEngines[(size_t) index]->getFx() : nullptr;
+    if (owner.startsWith ("inst."))
+        return index < (int) liveSet.instruments.size() ? &instrumentEngines[(size_t) index]->getFx() : nullptr;
+    if (owner.startsWith ("live."))
+    {
+        const int g = liveGroupIndex (uid);
+        return g >= 0 ? &liveBuses[(size_t) g]->getFx() : nullptr;
+    }
+    if (owner.startsWith ("grp."))
+    {
+        for (const auto& r : liveSet.rows)
+            if (r.uid == uid)
+                return &engineFor (r).getFx();
+        return nullptr;
+    }
+    int r = -1, s = -1;
+    if (owner.startsWith ("ch.") && findSlotByUid (uid, r, s))
+        return engineFor (liveSet.rows[(size_t) r]).fxOfOwner (liveSet.rows[(size_t) r].slots[(size_t) s].id);
     return nullptr;
 }
 
@@ -8331,8 +8359,16 @@ juce::String MainComponent::describeFxTarget (const juce::String& t) const
     return who + " " + control;
 }
 
-bool MainComponent::changeFx (const juce::String& owner, const std::function<void (FxSettings&)>& change)
+bool MainComponent::changeFx (const juce::String& owner, const std::function<void (FxSettings&)>& changeSettings)
 {
+    // An effect switched on or off by MIDI keeps its place on the card.
+    auto change = [&changeSettings] (FxSettings& fx)
+    {
+        fx.keepOnCard();
+        changeSettings (fx);
+        fx.keepOnCard();
+    };
+
     const FxSettings* changed = nullptr;
 
     if (owner == "space")
@@ -9835,7 +9871,7 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
                 if (const auto* param = findFxParameter (target.fromLastOccurrenceOf (".", false, false)))
                     changeFx (owner, [param, proportion] (FxSettings& fx)
                     {
-                        fx.*(param->member) = rangeOf (*param).convertFrom0to1 ((double) proportion);
+                        fx.*(param->member) = midiRangeOf (*param).convertFrom0to1 ((double) proportion);
                         if (param->section != nullptr)
                             fx.*(param->section) = true;
                     });

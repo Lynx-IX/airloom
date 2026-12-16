@@ -91,7 +91,15 @@ struct FxSettings
     double lowCutHz = 100.0;
 
     bool eqOn = false;
-    double eqLowDb = 0.0, eqMidDb = 0.0, eqMidHz = 1000.0, eqHighDb = 0.0;
+    // Six points: a shelf at each end and four bells. Widths are in octaves. Low, Mid and High are
+    // the three the EQ began with; their defaults here are what those were fixed at, so older sets
+    // sound the same.
+    double eqLowDb = 0.0, eqLowHz = 150.0;
+    double eqLowMidDb = 0.0, eqLowMidHz = 350.0, eqLowMidWidth = 1.0;
+    double eqMidDb = 0.0, eqMidHz = 1000.0, eqMidWidth = 1.7;
+    double eqHighMidDb = 0.0, eqHighMidHz = 2200.0, eqHighMidWidth = 1.0;
+    double eqPresenceDb = 0.0, eqPresenceHz = 3800.0, eqPresenceWidth = 1.0;
+    double eqHighDb = 0.0, eqHighHz = 6000.0;
 
     bool compOn = false;
     double compThresholdDb = -18.0, compRatio = 3.0, compReleaseMs = 150.0, compMakeupDb = 0.0;
@@ -136,12 +144,20 @@ struct FxSettings
     double motionPanRate = 0.1;     // Hz
     double motionPanDepth = 0.5;
 
+    // Which effects have a place on the effects card while they're off (a bit each, see fxSections).
+    // One that's on is always there. It has no effect on the sound.
+    juce::uint32 card = 0;
+    bool isOnCard (bool FxSettings::* section) const;
+    void setOnCard (bool FxSettings::* section, bool shouldBe);
+    void keepOnCard();              // everything that's on now keeps its place when it's switched off
+
     bool hasTail() const    { return delayOn || reverbOn; }
     bool anyOn() const
     {
         return gateOn || swellOn || lowCutOn || eqOn || compOn || tapeOn || filterOn || octaveOn || chorusOn
             || delayOn || reverbOn || motionOn;
     }
+    bool isDefault() const;         // nothing here needs saving
     bool isActive() const   { return anyOn() || gainDb != 0.0 || pan != 0.0 || spaceSend > 0.0; }
 
     double delayTimeMs (double bpm) const;
@@ -165,6 +181,43 @@ struct FxParameter
 };
 
 const FxParameter* findFxParameter (const juce::String& name);
+const FxParameter* findFxParameter (double FxSettings::* member);
+
+// The effects that can be put on the card and taken off it, in signal order.
+struct FxSection { const char* name; bool FxSettings::* on; };
+constexpr int numFxSections = 12;
+extern const std::array<FxSection, numFxSections> fxSections;
+
+// The filters behind the EQ. The card's curve is drawn from the same numbers the sound goes
+// through, so what it shows is what you hear.
+enum class FilterShape { lowShelf, bell, highShelf, highPass, lowPass, bandPass };
+
+// A state-variable filter: unlike the usual biquad it stays smooth while its settings move.
+struct FilterCoefficients
+{
+    double g = 0.1, k = 1.0;                  // where it turns (as the tangent of half the angle) and its damping
+    double a1 = 1.0, a2 = 0.0, a3 = 0.0;      // worked out from those two
+    double m0 = 1.0, m1 = 0.0, m2 = 0.0;      // how much of the input, the band and the low part come out
+
+    static FilterCoefficients design (FilterShape shape, double hz, double db, double q, double sampleRate);
+    double gainDbAt (double hz, double sampleRate) const;
+};
+
+// One point of the EQ: its name on the card and the settings behind it (width: bells only).
+struct EqPoint
+{
+    const char* name;
+    FilterShape shape;
+    double FxSettings::* db;
+    double FxSettings::* hz;
+    double FxSettings::* width;
+
+    double qOf (const FxSettings& s) const;
+    FilterCoefficients design (const FxSettings& s, double sampleRate) const;
+};
+constexpr int numEqPoints = 6;
+extern const std::array<EqPoint, numEqPoints> eqPoints;
+double octavesToQ (double octaves);
 
 // An effect's on/off switch (or one of its other switches), by name - for a MIDI button
 // ("fx.<owner>.<switch>") that turns it on and off.
@@ -325,6 +378,30 @@ private:
     std::atomic<bool> sounding { false };
 };
 
+class FxChain;
+
+// What the open effects card listens in on: the sound just after one chain's EQ, for the live
+// picture behind the curve, and "Listen", which plays only the range of the point being held.
+// Only one card is open at a time, so there's one of these.
+//
+// Thread model: the card sets chain and listen and reads the sound; that chain writes it (audio thread).
+struct FxTap
+{
+    static inline std::atomic<const FxChain*> chain { nullptr };   // only ever compared
+    static inline std::atomic<double> sampleRate { 48000.0 };
+
+    static inline std::atomic<int> listenShape { -1 };             // a FilterShape, or -1: off
+    static inline std::atomic<double> listenHz { 1000.0 }, listenQ { 1.0 };
+
+    static void write (const float* left, const float* right, int numSamples);
+    static int read (float* dest, int maxSamples);
+
+private:
+    static constexpr int size = 16384;
+    static inline juce::AbstractFifo fifo { size };
+    static inline std::array<float, size> samples {};
+};
+
 // Gain -> gate -> swell -> low cut -> EQ -> compressor -> tape -> filter -> octave ->
 // chorus -> delay -> reverb -> motion -> pan, processed in place on a stereo buffer.
 //
@@ -364,23 +441,17 @@ private:
     void clearState();
     std::atomic<bool> clearRequested { false };
 
-    struct Biquad
+    // One EQ point as it sounds now: it glides to where the settings want it, so dragging a point
+    // or switching the EQ doesn't click. At 0 dB it isn't run at all.
+    struct EqBand
     {
-        float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f, z1 = 0.0f, z2 = 0.0f;
-
-        void set (float nb0, float nb1, float nb2, float a0, float na1, float na2)
-        {
-            b0 = nb0 / a0; b1 = nb1 / a0; b2 = nb2 / a0; a1 = na1 / a0; a2 = na2 / a0;
-        }
-
-        float process (float x)
-        {
-            const float y = b0 * x + z1;
-            z1 = b1 * x - a1 * y + z2;
-            z2 = b2 * x - a2 * y;
-            return y;
-        }
+        double db = 0.0, octave = 0.0, q = 1.0;    // octave: log2 of the frequency
+        FilterCoefficients c;
+        std::array<std::array<double, 2>, 2> z {};
     };
+    static void runFilter (const FilterCoefficients& from, const FilterCoefficients& to, std::array<double, 2>& z, float* data, int numSamples);
+    void processEq (float* left, float* right, int numSamples);
+    void processListen (float* left, float* right, int numSamples);
 
     void updateFilters();
     void processDelay (float* left, float* right, int numSamples);
@@ -405,7 +476,13 @@ private:
     juce::dsp::NoiseGate<float> gate;
     juce::dsp::Compressor<float> compressor;
     juce::SmoothedValue<float> makeup;
-    std::array<Biquad, 2> lowCut, eqLow, eqMid, eqHigh;
+    FilterCoefficients lowCut;
+    std::array<std::array<double, 2>, 2> lowCutState {};
+    std::array<EqBand, numEqPoints> eqBands;
+    bool eqSettled = false;          // false: the next block starts where the settings are, without a glide
+    FilterCoefficients listenFilter;
+    std::array<std::array<double, 2>, 2> listenState {};
+    float listenMix = 0.0f;
 
     juce::AudioBuffer<float> delayBuffer;
     int delayWrite = 0;

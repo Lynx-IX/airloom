@@ -87,10 +87,327 @@ public:
 
 namespace FxSelfTest
 {
+    constexpr double sr = 48000.0;
+    constexpr int block = 512;
+
+    // The checks of one area each, apart from run(), whose stack is big enough already.
+    using Check = std::function<void (bool, const juce::String&)>;
+    using Render = std::function<juce::AudioBuffer<float> (const FxSettings&, double, std::function<float (int, int)>)>;
+
+    // ---- The six-point EQ ----
+    inline void checkEq (const Check& check, const Render& render)
+    {
+        auto noiseFrom = [] (int seed)
+        {
+            return [rng = juce::Random (seed)] (int, int) mutable
+            {
+                return (rng.nextFloat() * 2.0f - 1.0f) * 0.3f;
+            };
+        };
+
+        // Low, Mid and High as they were: a shelf at 150 Hz, a bell of fixed width, a shelf at 6 kHz.
+        {
+            FxSettings s;
+            s.eqOn = true; s.eqLowDb = 6.0; s.eqMidDb = -7.5; s.eqMidHz = 830.0; s.eqHighDb = 4.0;
+            auto out = render (s, 2.0, noiseFrom (5)), old = render ({}, 2.0, noiseFrom (5));
+            using C = juce::dsp::IIR::Coefficients<float>;
+            juce::dsp::IIR::Filter<float> low (C::makeLowShelf (sr, 150.0f, 0.7071f, juce::Decibels::decibelsToGain (6.0f))),
+                                          mid (C::makePeakFilter (sr, 830.0f, 0.8f, juce::Decibels::decibelsToGain (-7.5f))),
+                                          high (C::makeHighShelf (sr, 6000.0f, 0.7071f, juce::Decibels::decibelsToGain (4.0f)));
+            double wrong = 0.0, all = 0.0;
+            for (int i = 0; i < old.getNumSamples(); ++i)
+            {
+                const float was = high.processSample (mid.processSample (low.processSample (old.getSample (0, i))));
+                wrong += juce::square ((double) was - out.getSample (0, i));
+                all += juce::square ((double) was);
+            }
+            const double db = 10.0 * std::log10 (wrong / all + 1.0e-20);
+            check (db < -50.0, "EQ: Low, Mid and High sound as they did before (difference " + juce::String (juce::roundToInt (db)) + " dB)");
+        }
+
+        // Each point does to a tone what the curve shows, alone and all together.
+        {
+            auto toneGain = [&] (const FxSettings& s, double hz)
+            {
+                auto out = render (s, 0.6, [hz] (int, int i) { return 0.1f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / sr); });
+                return (double) juce::Decibels::gainToDecibels (out.getRMSLevel (0, (int) (0.3 * sr), (int) (0.3 * sr)) / (0.1f / std::sqrt (2.0f)));
+            };
+            FxTap::sampleRate = sr;
+            FxSettings all;
+            all.eqOn = true;
+            all.eqLowDb = 5.0; all.eqLowMidDb = -8.0; all.eqMidDb = 4.0; all.eqHighMidDb = -3.0; all.eqPresenceDb = 6.0; all.eqHighDb = -5.0;
+            all.eqLowMidHz = 200.0; all.eqLowMidWidth = 0.5;
+            double worst = 0.0;
+            for (size_t i = 0; i <= eqPoints.size(); ++i)
+            {
+                FxSettings s = all;
+                if (i < eqPoints.size())
+                    for (size_t other = 0; other < eqPoints.size(); ++other)
+                        if (other != i)
+                            s.*eqPoints[other].db = 0.0;
+                auto graph = std::make_unique<EqGraph> (s, juce::Colours::white);
+                for (const double hz : { 60.0, 200.0, 350.0, 1000.0, 2200.0, 3800.0, 9000.0 })
+                    worst = juce::jmax (worst, std::abs (toneGain (s, hz) - graph->curveDbAt (hz)));
+            }
+            check (worst < 0.15, "EQ: what each point does to the sound matches the curve drawn (worst " + juce::String (worst, 3) + " dB out)");
+
+            FxSettings snare;
+            snare.eqOn = true; snare.eqLowMidDb = 6.0; snare.eqLowMidHz = 200.0; snare.eqLowMidWidth = 0.4;
+            check (toneGain (snare, 200.0) > 5.8 && toneGain (snare, 100.0) < 0.5 && toneGain (snare, 400.0) < 0.5,
+                   "EQ: a narrow point lifts 200 Hz by 6 dB and leaves 100 and 400 Hz alone");
+        }
+
+        // Moving points and switching the EQ while a tone plays: no clicks (a click is a sudden bend in the wave).
+        {
+            auto chainOwner = std::make_unique<FxChain>();   // (on the heap: this function is big enough)
+            auto& chain = *chainOwner;
+            FxSettings s;
+            s.eqOn = true; s.eqMidDb = 12.0; s.eqMidHz = 300.0; s.gainDb = 0.1;
+            chain.setSettings (s);
+            chain.prepare (sr, block);
+            juce::AudioBuffer<float> buffer (2, block);
+            float a = 0.0f, b = 0.0f, worst = 0.0f, steady = 0.0f;
+            for (int n = 0; n < 200; ++n)
+            {
+                for (int i = 0; i < block; ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                        buffer.setSample (ch, i, 0.1f * (float) std::sin (juce::MathConstants<double>::twoPi * 300.0 * (n * block + i) / sr));
+                if (n == 60) { s.eqMidHz = 3000.0; chain.setSettings (s); }
+                if (n == 80) { s.eqMidHz = 300.0; s.eqMidDb = 15.0; s.eqMidWidth = 0.3; chain.setSettings (s); }
+                if (n == 110) { s.eqOn = false; chain.setSettings (s); }
+                if (n == 140) { s.eqOn = true; chain.setSettings (s); }
+                if (n == 170) { s.eqMidDb = -15.0; chain.setSettings (s); }
+                chain.process (buffer, 0, block);
+                for (int i = 0; i < block; ++i)
+                {
+                    const float x = buffer.getSample (0, i), bend = std::abs (x - 2.0f * a + b);
+                    if (n > 20) (n < 60 ? steady : worst) = juce::jmax (n < 60 ? steady : worst, bend);
+                    b = a; a = x;
+                }
+            }
+            // 15 dB is 1.41 times 12 dB, so that much more bend is the louder tone itself.
+            check (worst < steady * 2.2f, "EQ: moving points and switching it on and off don't click (bend " + juce::String (worst / steady, 2) + "x the steady tone's)");
+        }
+
+        // The live picture and Listen, on the chain the open card is for only.
+        {
+            auto chainOwner = std::make_unique<FxChain>(), otherOwner = std::make_unique<FxChain>();
+            auto& chain = *chainOwner;
+            auto& other = *otherOwner;
+            FxSettings s;
+            s.eqOn = true; s.eqMidDb = 0.1;
+            chain.setSettings (s);  other.setSettings (s);
+            chain.prepare (sr, block); other.prepare (sr, block);
+            auto graphOwner = std::make_unique<EqGraph> (s, juce::Colours::white);
+            auto& graph = *graphOwner;
+            graph.setSize (600, 200);
+            FxTap::chain = &chain;
+            juce::AudioBuffer<float> buffer (2, block);
+            auto play = [&] (FxChain& c, int blocks, bool look, float highLevel = 0.1f)
+            {
+                float low = 0.0f, high = 0.0f;
+                for (int n = 0; n < blocks; ++n)
+                {
+                    for (int i = 0; i < block; ++i)
+                        for (int ch = 0; ch < 2; ++ch)
+                            buffer.setSample (ch, i, 0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 100.0 * (n * block + i) / sr)
+                                                   + highLevel * (float) std::sin (juce::MathConstants<double>::twoPi * 3750.0 * (n * block + i) / sr));
+                    c.process (buffer, 0, block);
+                    if (look)
+                        graph.takeSound();
+                }
+                // How much of each tone is left: one block holds 40 turns of the high one; the low one is the rest.
+                double re = 0.0, im = 0.0, power = 0.0;
+                for (int i = 0; i < block; ++i)
+                {
+                    const double w = juce::MathConstants<double>::twoPi * 3750.0 * i / sr, x = buffer.getSample (0, i);
+                    re += x * std::cos (w); im += x * std::sin (w); power += x * x;
+                }
+                high = (float) (2.0 * std::sqrt (re * re + im * im) / block);
+                low = (float) std::sqrt (juce::jmax (0.0, 2.0 * power / block - high * high));
+                return std::pair (low, high);
+            };
+            play (chain, 60, true, 0.0f);
+            const double lowPeak = graph.loudestHz();
+            play (chain, 60, true, 0.2f);          // as loud as the low one: the picture leans 3 dB an octave up, so it's higher
+            const double highPeak = graph.loudestHz();
+            check (std::abs (lowPeak / 100.0 - 1.0) < 0.08 && std::abs (highPeak / 3750.0 - 1.0) < 0.05,
+                   "EQ: the live picture peaks where the sound is (100 Hz shown at " + juce::String (juce::roundToInt (lowPeak)) + ", 3750 at "
+                       + juce::String (juce::roundToInt (highPeak)) + ")");
+
+            FxTap::listenHz = 3750.0; FxTap::listenQ = 2.0; FxTap::listenShape = (int) FilterShape::bandPass;
+            const auto [low, high] = play (chain, 40, false);
+            const auto [otherLow, otherHigh] = play (other, 40, false);
+            FxTap::listenShape = -1;
+            const auto [backLow, backHigh] = play (chain, 40, false);
+            FxTap::chain = nullptr;
+            check (low < 0.02f && std::abs (high - 0.1f) < 0.01f, "EQ Listen: only the held range plays (100 Hz down to "
+                       + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (low / 0.2f))) + " dB, 3750 Hz kept)");
+            check (otherLow > 0.15f && backLow > 0.15f && otherHigh > 0.09f && backHigh > 0.09f,
+                   "EQ Listen: other channels aren't touched, and letting go brings everything back");
+        }
+    }
+
+    // ---- The effects card: what's on it, the list, and the EQ's points ----
+    inline void checkEffectsCard (const Check& check)
+    {
+        using F = FxSettings;
+        auto reload = [] (const FxSettings& s)
+        {
+            juce::XmlElement e ("X");
+            s.addToXml (e);
+            return FxSettings::fromXml (e.getChildByName ("Fx"));
+        };
+
+        // A set from before: whatever is on or was adjusted is on the card, the rest in the list.
+        juce::XmlElement old ("X");
+        {
+            FxSettings s;
+            s.reverbOn = true; s.compRatio = 5.0; s.eqLowDb = 3.0; s.eqOn = true; s.filterHighPass = false;
+            s.addToXml (old);
+            auto* fx = old.getChildByName ("Fx");
+            fx->removeAttribute ("card");
+            for (const char* name : { "eqLowHz", "eqLowMidDb", "eqLowMidHz", "eqLowMidWidth", "eqMidWidth", "eqHighMidDb", "eqHighMidHz",
+                                      "eqHighMidWidth", "eqPresenceDb", "eqPresenceHz", "eqPresenceWidth", "eqHighHz" })
+                fx->removeAttribute (name);
+        }
+        const auto was = FxSettings::fromXml (old.getChildByName ("Fx"));
+        check (was.isOnCard (&F::reverbOn) && was.isOnCard (&F::compOn) && was.isOnCard (&F::eqOn) && ! was.compOn
+                   && ! was.isOnCard (&F::delayOn) && ! was.isOnCard (&F::gateOn) && was.eqLowHz == 150.0 && was.eqLowMidDb == 0.0,
+               "Effects card: an older set opens with the effects it used on the card and the rest in the list");
+
+        FxSettings latest;
+        int reports = 0;
+        FxSettings start;
+        start.eqOn = true;
+        auto panelOwner = std::make_unique<FxPanel> ("Snare", start, Theme::rowColour (2), [&] (const FxSettings& s) { latest = s; ++reports; });
+        auto& panel = *panelOwner;
+
+        panel.addToCard (&F::delayOn);
+        const bool added = latest.delayOn && latest.isOnCard (&F::delayOn);
+        latest.delayMix = 0.77;
+        panel.setSettings (latest);
+        panel.takeOffCard (&F::delayOn);
+        const auto kept = reload (latest);
+        check (added && ! kept.delayOn && ! kept.isOnCard (&F::delayOn) && std::abs (kept.delayMix - 0.77) < 1.0e-6,
+               "Effects card: one picked from the list is switched on; taken off it goes quiet and keeps its settings, saved too");
+
+        // Switched off by its own switch (or MIDI) it stays, and that's saved.
+        auto off = latest;
+        off.keepOnCard();
+        off.eqOn = false;
+        check (reload (off).isOnCard (&F::eqOn) && ! reload (off).eqOn && ! off.isDefault() && sameFx (off, reload (off)),
+               "Effects card: an effect that's switched off keeps its place");
+
+        // Picking each point in turn shows it on the knobs and changes nothing; dragging one does.
+        auto* graph = panel.getEqGraph();
+        FxSettings shaped = start;
+        for (int i = 0; i < numEqPoints; ++i)
+        {
+            shaped.*eqPoints[(size_t) i].db = 1.0 + i;
+            shaped.*eqPoints[(size_t) i].hz = 100.0 * (i + 1);
+            if (eqPoints[(size_t) i].width != nullptr)
+                shaped.*eqPoints[(size_t) i].width = 0.5 + 0.25 * i;
+        }
+        panel.setSettings (shaped);
+        reports = 0;
+        for (int i = 0; i < numEqPoints; ++i)
+            graph->select (i);
+        graph->select (0);
+        const bool untouched = reports == 0;
+        graph->onEdit();     // reports the settings as they are
+        check (untouched && sameFx (latest, shaped), "EQ: picking a point to look at changes nothing");
+
+        auto mouse = [&] (juce::Point<float> at, juce::Point<float> from, bool moved)
+        {
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                                     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, graph, graph, juce::Time::getCurrentTime(), from,
+                                     juce::Time::getCurrentTime(), 1, moved);
+        };
+        panel.setSettings (start);
+        const auto from = graph->positionOf (1) + juce::Point<float> (3.0f, -2.0f);   // not quite on its centre
+        graph->mouseDown (mouse (from, from, false));
+        const bool noJump = graph->getSelected() == 1;
+        const auto to = from + juce::Point<float> (-40.0f, -30.0f);
+        const auto expected = graph->positionOf (1) + juce::Point<float> (-40.0f, -30.0f);
+        graph->mouseDrag (mouse (to, from, true));
+        graph->mouseUp (mouse (to, from, true));
+        check (noJump && graph->positionOf (1).getDistanceFrom (expected) < 1.5f && latest.eqLowMidDb > 1.0 && latest.eqLowMidHz < 350.0
+                   && latest.eqMidDb == 0.0,
+               "EQ: a dragged point follows the mouse (to " + juce::String (juce::roundToInt (latest.eqLowMidHz)) + " Hz, +" + juce::String (latest.eqLowMidDb, 1) + " dB)");
+
+        // Typing into a knob.
+        auto typed = [&] (int point, int which, const char* text)
+        {
+            graph->select (point);
+            std::vector<juce::Slider*> shown;
+            for (auto* c : graph->getParentComponent()->getChildren())
+                if (auto* knob = dynamic_cast<juce::Slider*> (c); knob != nullptr && knob->isVisible() && knob->getX() > graph->getRight())
+                    shown.push_back (knob);
+            return shown.size() > (size_t) which ? shown[(size_t) which]->getValueFromText (text) : -1.0;
+        };
+        check (typed (1, 0, "200") == 200.0 && typed (1, 0, "2.5k") == 2500.0 && typed (1, 0, "2.50 kHz") == 2500.0
+                   && typed (1, 1, "-3.5 dB") == -3.5 && typed (1, 1, "+4") == 4.0 && typed (1, 2, "0.4") == 0.4 && typed (0, 2, "1") == -1.0,
+               "EQ: exact numbers can be typed (200, 2.5k, -3.5 dB)");
+
+        // A MIDI knob on Mid freq sweeps what it always has.
+        const auto midi = midiRangeOf (*findFxParameter ("eqMidHz"));
+        check (std::abs (midi.convertFrom0to1 (0.0) - 200.0) < 1.0 && std::abs (midi.convertFrom0to1 (1.0) - 6000.0) < 1.0
+                   && std::abs (midi.convertFrom0to1 (0.5) - 1000.0) < 2.0, "EQ: a MIDI knob on Mid freq still covers 200 Hz to 6 kHz");
+
+        // Drawn: a snare's EQ with sound behind it, an empty card, and everything on it.
+        FxSettings snare = start;
+        snare.eqLowMidDb = 4.5; snare.eqLowMidHz = 200.0; snare.eqLowMidWidth = 0.7; snare.eqMidDb = -5.0; snare.eqMidHz = 620.0; snare.eqMidWidth = 0.8;
+        snare.eqPresenceDb = 3.5; snare.eqPresenceHz = 5000.0; snare.compOn = true; snare.reverbOn = true;
+        auto snarePanel = std::make_unique<FxPanel> ("Snare", snare, Theme::rowColour (2), [] (const FxSettings&) {});
+        {
+            auto chainOwner = std::make_unique<FxChain>();
+            auto& chain = *chainOwner;
+            chain.setSettings (snare);
+            chain.prepare (sr, block);
+            FxTap::chain = &chain;
+            juce::Random rng (9);
+            juce::AudioBuffer<float> buffer (2, block);
+            float lowPassed = 0.0f;
+            for (int n = 0; n < 40; ++n)
+            {
+                for (int i = 0; i < block; ++i)
+                {
+                    lowPassed += 0.15f * ((rng.nextFloat() - 0.5f) - lowPassed);
+                    for (int ch = 0; ch < 2; ++ch)
+                        buffer.setSample (ch, i, lowPassed);
+                }
+                chain.process (buffer, 0, block);
+                snarePanel->getEqGraph()->takeSound();
+            }
+            FxTap::chain = nullptr;
+            snarePanel->getEqGraph()->select (1);
+        }
+        auto empty = std::make_unique<FxPanel> ("Bass", FxSettings(), Theme::rowColour (3), [] (const FxSettings&) {});
+        FxSettings everything = snare;
+        for (const auto& section : fxSections)
+            everything.*section.on = true;
+        auto full = std::make_unique<FxPanel> ("Everything", everything, Theme::rowColour (5), [] (const FxSettings&) {});
+
+        juce::Image sheet (juce::Image::ARGB, full->getWidth() + 20, snarePanel->getHeight() + empty->getHeight() + full->getHeight() + 40, true);
+        {
+            juce::Graphics g (sheet);
+            g.fillAll (juce::Colours::black);
+            int y = 10;
+            for (auto* p : { snarePanel.get(), empty.get(), full.get() })
+            {
+                g.drawImageAt (p->createComponentSnapshot (p->getLocalBounds()), 10, y);
+                y += p->getHeight() + 10;
+            }
+        }
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-effects.png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "Effects cards drawn to " + file.getFullPathName());
+    }
+
     inline juce::String run()
     {
-        constexpr double sr = 48000.0;
-        constexpr int block = 512;
         juce::StringArray report;
         int failures = 0;
 
@@ -212,6 +529,8 @@ namespace FxSelfTest
             const float boost = juce::Decibels::gainToDecibels (rms (out, 0, 0.5, 1.0) / (0.1f / std::sqrt (2.0f)));
             check (boost > 10.0f && boost < 13.0f, "EQ low +12 dB lifts 50 Hz by " + juce::String (boost, 1) + " dB");
         }
+
+        checkEq (check, render);
 
         // Low cut at 200 Hz removes most of a 40 Hz rumble.
         {
@@ -4044,11 +4363,14 @@ namespace FxSelfTest
                    "Confirmations and errors show as cards (a repeat doesn't stack) - drawn to " + file.getFullPathName());
         }
 
+        checkEffectsCard (check);
+
         // ---- The FX panel and Settings, for a look ----
         {
             FxSettings fx;
             fx.reverbOn = true; fx.delayOn = true; fx.eqOn = true; fx.gainDb = -3.0;
-            FxPanel panel ("Flume Pad", fx, Theme::rowColour (5), [] (const FxSettings&) {});
+            auto panelOwner = std::make_unique<FxPanel> ("Flume Pad", fx, Theme::rowColour (5), [] (const FxSettings&) {});
+            auto& panel = *panelOwner;
             const auto fxImage = panel.createComponentSnapshot (panel.getLocalBounds());
 
             juce::AudioDeviceManager devices;

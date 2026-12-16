@@ -197,13 +197,14 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   - **Channel** - gain (-24 to +24 dB) and pan
   - **Gate** - silences hiss and room noise below a threshold, between phrases
   - **Low cut** - removes rumble and handling noise
-  - **EQ** - low shelf, mid (with frequency) and high shelf, +/-15 dB
+  - **EQ** - six points to drag on a curve, +/-15 dB, with the live sound behind it (see [Effects](#effects))
   - **Compressor** - threshold, ratio, release, makeup; evens out breath and dynamics
   - **Delay** - **Sync to BPM** with note lengths (1/16 to 1 bar, dotted and triplet) or free time in ms; feedback,
     **tone** (repeats get darker as they fade), mix, and **ping-pong**
   - **Reverb** - a lush ambient reverb: **decay** up to 20 s, size, tone (bright/warm/dark), pre-delay,
     **movement** (slow modulation for a shimmering tail) and mix
-  Each has its own on/off switch; double-click any knob to reset it. The Mic starts with low cut and reverb on.
+  The card shows the effects you use; the rest wait in the list on its left. Each has its own on/off switch;
+  double-click any knob to reset it. The Mic starts with low cut and reverb on.
 - **Plug-in effect on an input** (auto-tune, vocoder, anything VST3): right-click the input's name > *Plug-in effect* and
   pick one - e.g. a pitch-correction plug-in, from gentle to hard robotic auto-tune. It runs first, before
   the built-in chain. *Open ...* in the same menu shows its window (set its key there to match what
@@ -480,14 +481,21 @@ after - Start on the bar, Snap to bars, synced delays, SYNC - then follows what 
 
 ## Effects
 
-Every input, instrument, group and channel has an **FX** panel. Tick a section (or turn one of its knobs) to switch it
-on; double-click a knob to reset it. In order through the chain:
+Every input, instrument, group and channel has an **FX** card. It shows only the effects in use: the rest wait in the
+list on the left. Click one there to add it, switched on. Its tick switches it off and on, and the **x** puts it back in
+the list (its settings are kept for next time). Where an effect sits on the card doesn't change the sound: they always
+run in the order below. Double-click a knob to reset it, or type into the number under it (`200`, `2.5k`, `30%`).
 
 - **Channel** - gain, pan, and **Space**: how much goes to the shared Space reverb (see below).
 - **Gate** - silences what's under the threshold (hiss, room noise).
 - **Swell** - fades each note in, like a volume pedal, so the breath or attack at the start of a note blooms in like a bowed
   string. A gap below the threshold resets it for the next note.
-- **Low cut**, **EQ**, **Compressor**.
+- **Low cut**.
+- **EQ** - six points on a curve, with the sound drawn live behind it. Points 1 and 6 turn everything below or above them
+  up or down; 2 to 5 work around one spot. Drag a point sideways for its frequency and up or down for its gain, scroll on
+  it to make it wider or narrower, or type exact numbers (Freq, Gain, Width) beside the curve. Double-click a point to reset
+  it. With **Listen** lit, holding a point plays only its range: drag it around to find what you want to cut or lift.
+- **Compressor**.
 - **Tape** - soft saturation (Drive), a slow pitch wobble (Wow) and rolled-off highs (Tone): a worn, older sound.
 - **Filter** - a resonant low-pass (or high-pass) for building up and pulling back; with a **Sweep rate** it moves by
   itself, **Sweep depth** octaves either side. Best on a controller knob (below).

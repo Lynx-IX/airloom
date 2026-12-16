@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include <complex>
 
 namespace
 {
@@ -17,8 +18,13 @@ namespace
 
     const Field<double> doubleFields[] = {
         { "gainDb", &FxSettings::gainDb }, { "pan", &FxSettings::pan }, { "gateThresholdDb", &FxSettings::gateThresholdDb },
-        { "lowCutHz", &FxSettings::lowCutHz }, { "eqLowDb", &FxSettings::eqLowDb }, { "eqMidDb", &FxSettings::eqMidDb },
-        { "eqMidHz", &FxSettings::eqMidHz }, { "eqHighDb", &FxSettings::eqHighDb },
+        { "lowCutHz", &FxSettings::lowCutHz },
+        { "eqLowDb", &FxSettings::eqLowDb }, { "eqLowHz", &FxSettings::eqLowHz },
+        { "eqLowMidDb", &FxSettings::eqLowMidDb }, { "eqLowMidHz", &FxSettings::eqLowMidHz }, { "eqLowMidWidth", &FxSettings::eqLowMidWidth },
+        { "eqMidDb", &FxSettings::eqMidDb }, { "eqMidHz", &FxSettings::eqMidHz }, { "eqMidWidth", &FxSettings::eqMidWidth },
+        { "eqHighMidDb", &FxSettings::eqHighMidDb }, { "eqHighMidHz", &FxSettings::eqHighMidHz }, { "eqHighMidWidth", &FxSettings::eqHighMidWidth },
+        { "eqPresenceDb", &FxSettings::eqPresenceDb }, { "eqPresenceHz", &FxSettings::eqPresenceHz }, { "eqPresenceWidth", &FxSettings::eqPresenceWidth },
+        { "eqHighDb", &FxSettings::eqHighDb }, { "eqHighHz", &FxSettings::eqHighHz },
         { "compThresholdDb", &FxSettings::compThresholdDb }, { "compRatio", &FxSettings::compRatio },
         { "compReleaseMs", &FxSettings::compReleaseMs }, { "compMakeupDb", &FxSettings::compMakeupDb },
         { "delayMs", &FxSettings::delayMs }, { "delayFeedback", &FxSettings::delayFeedback },
@@ -48,9 +54,21 @@ namespace
         { "swellThresholdDb", "Threshold", &F::swellThresholdDb, -70.0, -20.0, 0.5, 0.0, &F::swellOn },
         { "lowCutHz", "Freq", &F::lowCutHz, 20.0, 400.0, 1.0, 100.0, &F::lowCutOn },
         { "eqLowDb", "Low", &F::eqLowDb, -15.0, 15.0, 0.1, 0.0, &F::eqOn },
+        { "eqLowHz", "Low freq", &F::eqLowHz, 20.0, 20000.0, 1.0, 640.0, &F::eqOn },
+        { "eqLowMidDb", "Low mid", &F::eqLowMidDb, -15.0, 15.0, 0.1, 0.0, &F::eqOn },
+        { "eqLowMidHz", "Low mid freq", &F::eqLowMidHz, 20.0, 20000.0, 1.0, 640.0, &F::eqOn },
+        { "eqLowMidWidth", "Low mid width", &F::eqLowMidWidth, 0.1, 4.0, 0.01, 1.0, &F::eqOn },
         { "eqMidDb", "Mid", &F::eqMidDb, -15.0, 15.0, 0.1, 0.0, &F::eqOn },
-        { "eqMidHz", "Mid freq", &F::eqMidHz, 200.0, 6000.0, 1.0, 1000.0, &F::eqOn },
+        { "eqMidHz", "Mid freq", &F::eqMidHz, 20.0, 20000.0, 1.0, 640.0, &F::eqOn },
+        { "eqMidWidth", "Mid width", &F::eqMidWidth, 0.1, 4.0, 0.01, 1.0, &F::eqOn },
+        { "eqHighMidDb", "High mid", &F::eqHighMidDb, -15.0, 15.0, 0.1, 0.0, &F::eqOn },
+        { "eqHighMidHz", "High mid freq", &F::eqHighMidHz, 20.0, 20000.0, 1.0, 640.0, &F::eqOn },
+        { "eqHighMidWidth", "High mid width", &F::eqHighMidWidth, 0.1, 4.0, 0.01, 1.0, &F::eqOn },
+        { "eqPresenceDb", "Presence", &F::eqPresenceDb, -15.0, 15.0, 0.1, 0.0, &F::eqOn },
+        { "eqPresenceHz", "Presence freq", &F::eqPresenceHz, 20.0, 20000.0, 1.0, 640.0, &F::eqOn },
+        { "eqPresenceWidth", "Presence width", &F::eqPresenceWidth, 0.1, 4.0, 0.01, 1.0, &F::eqOn },
         { "eqHighDb", "High", &F::eqHighDb, -15.0, 15.0, 0.1, 0.0, &F::eqOn },
+        { "eqHighHz", "High freq", &F::eqHighHz, 20.0, 20000.0, 1.0, 640.0, &F::eqOn },
         { "compThresholdDb", "Threshold", &F::compThresholdDb, -50.0, 0.0, 0.5, 0.0, &F::compOn },
         { "compRatio", "Ratio", &F::compRatio, 1.0, 10.0, 0.1, 3.0, &F::compOn },
         { "compReleaseMs", "Release", &F::compReleaseMs, 20.0, 1000.0, 1.0, 150.0, &F::compOn },
@@ -112,7 +130,7 @@ FxSettings blendFx (const FxSettings& from, const FxSettings& to, float t)
         const bool wasOn = from.*p.section, willBeOn = to.*p.section;
         if (wasOn == willBeOn)
             continue;
-        if (juce::String (p.name).endsWith ("Mix"))
+        if (juce::String (p.name).endsWith ("Mix") || (p.section == &FxSettings::eqOn && juce::String (p.name).endsWith ("Db")))
         {
             const double a = wasOn ? from.*p.member : 0.0, b = willBeOn ? to.*p.member : 0.0;
             r.*p.member = a + (b - a) * t;
@@ -130,7 +148,144 @@ bool sameFx (const FxSettings& a, const FxSettings& b)
     juce::XmlElement ea ("A"), eb ("A");
     a.addToXml (ea);
     b.addToXml (eb);
+    for (auto* e : { &ea, &eb })   // where effects sit on the card isn't heard
+        e->getChildByName ("Fx")->removeAttribute ("card");
     return ea.isEquivalentTo (&eb, false);
+}
+
+//==============================================================================
+const std::array<FxSection, numFxSections> fxSections {{
+    { "Gate", &FxSettings::gateOn },        { "Swell", &FxSettings::swellOn },    { "Low cut", &FxSettings::lowCutOn },
+    { "EQ", &FxSettings::eqOn },            { "Compressor", &FxSettings::compOn }, { "Tape", &FxSettings::tapeOn },
+    { "Filter", &FxSettings::filterOn },    { "Octave", &FxSettings::octaveOn },  { "Chorus", &FxSettings::chorusOn },
+    { "Delay", &FxSettings::delayOn },      { "Reverb", &FxSettings::reverbOn },  { "Motion", &FxSettings::motionOn },
+}};
+
+static juce::uint32 cardBit (bool FxSettings::* section)
+{
+    for (size_t i = 0; i < fxSections.size(); ++i)
+        if (fxSections[i].on == section)
+            return 1u << i;
+    return 0;
+}
+
+bool FxSettings::isOnCard (bool FxSettings::* section) const   { return this->*section || (card & cardBit (section)) != 0; }
+
+void FxSettings::setOnCard (bool FxSettings::* section, bool shouldBe)
+{
+    card = shouldBe ? (card | cardBit (section)) : (card & ~cardBit (section));
+}
+
+void FxSettings::keepOnCard()
+{
+    for (const auto& s : fxSections)
+        if (this->*s.on)
+            setOnCard (s.on, true);
+}
+
+bool FxSettings::isDefault() const   { return card == 0 && sameFx (*this, {}); }
+
+//==============================================================================
+const std::array<EqPoint, numEqPoints> eqPoints {{
+    { "Low", FilterShape::lowShelf, &FxSettings::eqLowDb, &FxSettings::eqLowHz, nullptr },
+    { "Low mid", FilterShape::bell, &FxSettings::eqLowMidDb, &FxSettings::eqLowMidHz, &FxSettings::eqLowMidWidth },
+    { "Mid", FilterShape::bell, &FxSettings::eqMidDb, &FxSettings::eqMidHz, &FxSettings::eqMidWidth },
+    { "High mid", FilterShape::bell, &FxSettings::eqHighMidDb, &FxSettings::eqHighMidHz, &FxSettings::eqHighMidWidth },
+    { "Presence", FilterShape::bell, &FxSettings::eqPresenceDb, &FxSettings::eqPresenceHz, &FxSettings::eqPresenceWidth },
+    { "High", FilterShape::highShelf, &FxSettings::eqHighDb, &FxSettings::eqHighHz, nullptr },
+}};
+
+double octavesToQ (double octaves)
+{
+    return 1.0 / (2.0 * std::sinh (0.5 * std::log (2.0) * juce::jlimit (0.05, 6.0, octaves)));
+}
+
+double EqPoint::qOf (const FxSettings& s) const   { return width != nullptr ? octavesToQ (s.*width) : 0.7071; }
+
+FilterCoefficients EqPoint::design (const FxSettings& s, double sampleRate) const
+{
+    return FilterCoefficients::design (shape, s.*hz, s.*db, qOf (s), sampleRate);
+}
+
+FilterCoefficients FilterCoefficients::design (FilterShape shape, double hz, double db, double q, double sampleRate)
+{
+    const double A = std::pow (10.0, db / 40.0);
+    FilterCoefficients c;
+    c.g = std::tan (juce::MathConstants<double>::pi * juce::jlimit (20.0, sampleRate * 0.45, hz) / sampleRate);
+    c.k = 1.0 / q;
+
+    switch (shape)
+    {
+        case FilterShape::bell:
+            c.k /= A;
+            c.m1 = c.k * (A * A - 1.0);
+            break;
+        case FilterShape::lowShelf:
+            c.g /= std::sqrt (A);
+            c.m1 = c.k * (A - 1.0);
+            c.m2 = A * A - 1.0;
+            break;
+        case FilterShape::highShelf:
+            c.g *= std::sqrt (A);
+            c.m0 = A * A;
+            c.m1 = c.k * (1.0 - A) * A;
+            c.m2 = 1.0 - A * A;
+            break;
+        case FilterShape::highPass:
+            c.m1 = -c.k;
+            c.m2 = -1.0;
+            break;
+        case FilterShape::lowPass:
+            c.m0 = 0.0;
+            c.m2 = 1.0;
+            break;
+        case FilterShape::bandPass:
+            c.m0 = 0.0;
+            c.m1 = c.k;
+            break;
+    }
+
+    c.a1 = 1.0 / (1.0 + c.g * (c.g + c.k));
+    c.a2 = c.g * c.a1;
+    c.a3 = c.g * c.a2;
+    return c;
+}
+
+double FilterCoefficients::gainDbAt (double hz, double sampleRate) const
+{
+    const std::complex<double> s (0.0, std::tan (juce::MathConstants<double>::pi * juce::jmin (hz, sampleRate * 0.499) / sampleRate) / g);
+    const double magnitude = std::abs (m0 + (m1 * s + m2) / (s * s + k * s + 1.0));
+    return 20.0 * std::log10 (juce::jmax (1.0e-6, magnitude));
+}
+
+//==============================================================================
+void FxTap::write (const float* left, const float* right, int numSamples)
+{
+    int start1, size1, start2, size2;
+    fifo.prepareToWrite (numSamples, start1, size1, start2, size2);   // full (nobody reading): the rest is dropped
+    for (int i = 0; i < size1; ++i)
+        samples[(size_t) (start1 + i)] = 0.5f * (left[i] + right[i]);
+    for (int i = 0; i < size2; ++i)
+        samples[(size_t) (start2 + i)] = 0.5f * (left[size1 + i] + right[size1 + i]);
+    fifo.finishedWrite (size1 + size2);
+}
+
+int FxTap::read (float* dest, int maxSamples)
+{
+    int start1, size1, start2, size2;
+    fifo.prepareToRead (juce::jmin (maxSamples, fifo.getNumReady()), start1, size1, start2, size2);
+    std::copy_n (samples.begin() + start1, size1, dest);
+    std::copy_n (samples.begin() + start2, size2, dest + size1);
+    fifo.finishedRead (size1 + size2);
+    return size1 + size2;
+}
+
+const FxParameter* findFxParameter (double FxSettings::* member)
+{
+    for (auto& p : parameters)
+        if (p.member == member)
+            return &p;
+    return nullptr;
 }
 
 const FxParameter* findFxParameter (const juce::String& name)
@@ -194,6 +349,12 @@ void FxSettings::addToXml (juce::XmlElement& parent) const
     for (auto& f : doubleFields) e->setAttribute (f.name, this->*f.member);
     e->setAttribute ("delayDivision", delayDivision);
     e->setAttribute ("octaveInterval", octaveInterval);
+
+    juce::StringArray onCard;
+    for (const auto& section : fxSections)
+        if ((card & cardBit (section.on)) != 0)
+            onCard.add (findFxSwitch (section.on)->name);
+    e->setAttribute ("card", onCard.joinIntoString (" "));
 }
 
 FxSettings FxSettings::fromXml (const juce::XmlElement* e, const FxSettings& defaults)
@@ -206,6 +367,23 @@ FxSettings FxSettings::fromXml (const juce::XmlElement* e, const FxSettings& def
     for (auto& f : doubleFields) s.*f.member = e->getDoubleAttribute (f.name, defaults.*f.member);
     s.delayDivision = juce::jlimit (0, numDelayDivisions - 1, e->getIntAttribute ("delayDivision", defaults.delayDivision));
     s.octaveInterval = juce::jlimit (0, numShiftIntervals - 1, e->getIntAttribute ("octaveInterval", defaults.octaveInterval));
+
+    s.card = 0;
+    if (e->hasAttribute ("card"))
+    {
+        for (const auto& name : juce::StringArray::fromTokens (e->getStringAttribute ("card"), " ", {}))
+            if (const auto* sw = findFxSwitch (name))
+                s.setOnCard (sw->member, true);
+    }
+    else
+    {
+        // Saved before effects could be taken off the card: the ones that were used keep a place.
+        const FxSettings fresh;
+        for (const auto& p : parameters)
+            if (p.section != nullptr && std::abs (s.*p.member - fresh.*p.member) > 1.0e-6)
+                s.setOnCard (p.section, true);
+    }
+    s.keepOnCard();
     return s;
 }
 
@@ -607,10 +785,12 @@ void FxChain::prepare (double newSampleRate, int maxBlockSize)
     pan.reset (sampleRate, 0.05);
     makeup.reset (sampleRate, 0.05);
 
-    for (auto* filters : { &lowCut, &eqLow, &eqMid, &eqHigh })
-        for (auto& f : *filters)
-            f.z1 = f.z2 = 0.0f;
-    filtersValid = false;
+    lowCutState = {};
+    for (auto& band : eqBands)
+        band.z = {};
+    listenState = {};
+    listenMix = 0.0f;
+    filtersValid = eqSettled = false;
 
     delayBuffer.setSize (2, (int) (sampleRate * 4.1) + 1);   // up to 4 s (a bar at 60 BPM)
     delayBuffer.clear();
@@ -661,39 +841,111 @@ void FxChain::setSettings (const FxSettings& settings)
 
 void FxChain::updateFilters()
 {
-    const auto sr = (float) sampleRate;
-    const auto& s = current;
-
-    auto shelfOrPeak = [sr] (std::array<Biquad, 2>& filters, int type, float hz, float db, float q)
-    {
-        const float A = std::pow (10.0f, db / 40.0f);
-        const float w0 = juce::MathConstants<float>::twoPi * juce::jlimit (20.0f, sr * 0.45f, hz) / sr;
-        const float cosW = std::cos (w0), sinW = std::sin (w0);
-        const float alpha = sinW / (2.0f * q);
-        const float rootA = 2.0f * std::sqrt (A) * alpha;
-
-        for (auto& f : filters)
-        {
-            if (type == 0)        // low shelf
-                f.set (A * ((A + 1) - (A - 1) * cosW + rootA), 2 * A * ((A - 1) - (A + 1) * cosW), A * ((A + 1) - (A - 1) * cosW - rootA),
-                       (A + 1) + (A - 1) * cosW + rootA, -2 * ((A - 1) + (A + 1) * cosW), (A + 1) + (A - 1) * cosW - rootA);
-            else if (type == 1)   // peak
-                f.set (1 + alpha * A, -2 * cosW, 1 - alpha * A, 1 + alpha / A, -2 * cosW, 1 - alpha / A);
-            else if (type == 2)   // high shelf
-                f.set (A * ((A + 1) + (A - 1) * cosW + rootA), -2 * A * ((A - 1) + (A + 1) * cosW), A * ((A + 1) + (A - 1) * cosW - rootA),
-                       (A + 1) - (A - 1) * cosW + rootA, 2 * ((A - 1) - (A + 1) * cosW), (A + 1) - (A - 1) * cosW - rootA);
-            else                  // high-pass (low cut)
-                f.set ((1 + cosW) * 0.5f, -(1 + cosW), (1 + cosW) * 0.5f, 1 + alpha, -2 * cosW, 1 - alpha);
-        }
-    };
-
-    shelfOrPeak (lowCut, 3, (float) s.lowCutHz, 0.0f, 0.7071f);
-    shelfOrPeak (eqLow, 0, 150.0f, (float) s.eqLowDb, 0.7071f);
-    shelfOrPeak (eqMid, 1, (float) s.eqMidHz, (float) s.eqMidDb, 0.8f);
-    shelfOrPeak (eqHigh, 2, 6000.0f, (float) s.eqHighDb, 0.7071f);
-
-    filtersBuiltFor = s;
+    lowCut = FilterCoefficients::design (FilterShape::highPass, current.lowCutHz, 0.0, 0.7071, sampleRate);
+    filtersBuiltFor = current;
     filtersValid = true;
+}
+
+// From one setting to another across the block (the same one twice: steady).
+void FxChain::runFilter (const FilterCoefficients& from, const FilterCoefficients& to, std::array<double, 2>& z, float* data, int numSamples)
+{
+    double a1 = from.a1, a2 = from.a2, a3 = from.a3, m0 = from.m0, m1 = from.m1, m2 = from.m2;
+    const double each = 1.0 / juce::jmax (1, numSamples);
+    const double d1 = (to.a1 - a1) * each, d2 = (to.a2 - a2) * each, d3 = (to.a3 - a3) * each;
+    const double e0 = (to.m0 - m0) * each, e1 = (to.m1 - m1) * each, e2 = (to.m2 - m2) * each;
+    double z1 = z[0], z2 = z[1];
+    for (int i = 0; i < numSamples; ++i)
+    {
+        a1 += d1; a2 += d2; a3 += d3;
+        m0 += e0; m1 += e1; m2 += e2;
+        const double x = data[i], v3 = x - z2;
+        const double band = a1 * z1 + a2 * v3, low = z2 + a2 * z1 + a3 * v3;
+        z1 = 2.0 * band - z1;
+        z2 = 2.0 * low - z2;
+        data[i] = (float) (m0 * x + m1 * band + m2 * low);
+    }
+    z = { z1, z2 };
+}
+
+void FxChain::processEq (float* left, float* right, int numSamples)
+{
+    constexpr int step = 32;         // a moving point is worked out afresh this often
+    const double glide = 1.0 - std::exp (-step / (0.015 * sampleRate));
+
+    for (size_t p = 0; p < eqPoints.size(); ++p)
+    {
+        auto& band = eqBands[p];
+        const auto& point = eqPoints[p];
+        const double db = current.eqOn ? current.*point.db : 0.0;   // switched off, every point goes to 0 dB
+        const double octave = std::log2 (juce::jmax (1.0, current.*point.hz)), q = point.qOf (current);
+
+        if (! eqSettled || (band.db == 0.0 && db == 0.0))
+        {
+            band.octave = octave;
+            band.q = q;
+            if (band.db != db || db != 0.0)
+                band.c = FilterCoefficients::design (point.shape, std::exp2 (octave), db, q, sampleRate);
+            band.db = db;
+        }
+        if (band.db == 0.0 && db == 0.0)
+        {
+            band.z = {};
+            continue;                // flat: nothing to do
+        }
+        if (band.db == 0.0)          // coming in from flat: from where it will be, not from where it last was
+        {
+            band.octave = octave;
+            band.q = q;
+            band.c = FilterCoefficients::design (point.shape, std::exp2 (octave), 0.0, q, sampleRate);
+        }
+
+        for (int done = 0; done < numSamples;)
+        {
+            const bool moving = band.db != db || band.octave != octave || band.q != q;
+            const int num = moving ? juce::jmin (step, numSamples - done) : numSamples - done;
+            const auto was = band.c;
+            if (moving)
+            {
+                auto towards = [glide] (double& value, double target, double close)
+                {
+                    value = std::abs (target - value) < close ? target : value + (target - value) * glide;
+                };
+                towards (band.db, db, 0.01);
+                towards (band.octave, octave, 0.001);
+                towards (band.q, q, 0.001);
+                band.c = FilterCoefficients::design (point.shape, std::exp2 (band.octave), band.db, band.q, sampleRate);
+            }
+            runFilter (was, band.c, band.z[0], left + done, num);
+            runFilter (was, band.c, band.z[1], right + done, num);
+            done += num;
+        }
+    }
+    eqSettled = true;
+}
+
+// The EQ card's Listen: while a point is held, only its range plays. Fades in and out over 10 ms.
+void FxChain::processListen (float* left, float* right, int numSamples)
+{
+    const int shape = FxTap::chain.load (std::memory_order_relaxed) == this ? FxTap::listenShape.load() : -1;
+    if (shape < 0 && listenMix <= 0.0f)
+        return;
+
+    if (listenMix <= 0.0f)
+        listenState = {};
+    if (shape >= 0)
+        listenFilter = FilterCoefficients::design ((FilterShape) shape, FxTap::listenHz, 0.0, FxTap::listenQ, sampleRate);
+
+    const float target = shape >= 0 ? 1.0f : 0.0f, step = 1.0f / (0.01f * (float) sampleRate);
+    for (int i = 0; i < numSamples; ++i)
+    {
+        listenMix = target > listenMix ? juce::jmin (target, listenMix + step) : juce::jmax (target, listenMix - step);
+        for (auto [data, z] : { std::pair (left, &listenState[0]), std::pair (right, &listenState[1]) })
+        {
+            float y = data[i];
+            runFilter (listenFilter, listenFilter, *z, &y, 1);
+            data[i] += (y - data[i]) * listenMix;
+        }
+    }
 }
 
 void FxChain::processDelay (float* left, float* right, int numSamples)
@@ -886,9 +1138,11 @@ void FxChain::clearState()
 {
     gate.reset();
     compressor.reset();
-    for (auto* filters : { &lowCut, &eqLow, &eqMid, &eqHigh })
-        for (auto& f : *filters)
-            f.z1 = f.z2 = 0.0f;
+    lowCutState = {};
+    for (auto& band : eqBands)
+        band.z = {};
+    eqSettled = false;
+    listenState = {};
     delayBuffer.clear();
     delayToneState.fill (0.0f);
     reverb.reset();
@@ -947,23 +1201,23 @@ void FxChain::process (juce::AudioBuffer<float>& buffer, int startSample, int nu
     else
         swellGain = 1.0f;   // switched on mid-note, it starts open rather than cutting out
 
-    if (! filtersValid || s.lowCutHz != filtersBuiltFor.lowCutHz || s.eqLowDb != filtersBuiltFor.eqLowDb
-        || s.eqMidDb != filtersBuiltFor.eqMidDb || s.eqMidHz != filtersBuiltFor.eqMidHz || s.eqHighDb != filtersBuiltFor.eqHighDb)
+    if (! filtersValid || s.lowCutHz != filtersBuiltFor.lowCutHz)
         updateFilters();
 
     if (s.lowCutOn)
-        for (int i = 0; i < numSamples; ++i)
-        {
-            left[i] = lowCut[0].process (left[i]);
-            right[i] = lowCut[1].process (right[i]);
-        }
+    {
+        runFilter (lowCut, lowCut, lowCutState[0], left, numSamples);
+        runFilter (lowCut, lowCut, lowCutState[1], right, numSamples);
+    }
 
-    if (s.eqOn)
-        for (int i = 0; i < numSamples; ++i)
-        {
-            left[i] = eqHigh[0].process (eqMid[0].process (eqLow[0].process (left[i])));
-            right[i] = eqHigh[1].process (eqMid[1].process (eqLow[1].process (right[i])));
-        }
+    processEq (left, right, numSamples);
+
+    if (FxTap::chain.load (std::memory_order_relaxed) == this)
+    {
+        FxTap::sampleRate = sampleRate;
+        FxTap::write (left, right, numSamples);
+    }
+    processListen (left, right, numSamples);
 
     if (s.compOn)
     {

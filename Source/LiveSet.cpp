@@ -483,7 +483,7 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
                 se->setAttribute ("sampleGain", s.shape.gainDb);
             }
             se->setAttribute ("uid", s.uid);
-            if (s.fx.isActive())
+            if (! s.fx.isDefault())
                 s.fx.addToXml (*se);
         }
     }

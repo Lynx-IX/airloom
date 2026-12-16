@@ -1,6 +1,6 @@
 ﻿cmake_minimum_required(VERSION 3.22)
 
-project(LiveRig VERSION 0.9.66 LANGUAGES C CXX)
+project(LiveRig VERSION 0.9.67 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,7 +73,8 @@ target_compile_definitions(LiveRig PRIVATE
 # CrashLog can be read. The .pdb stays with the build; it isn't packaged.
 if(MSVC)
     target_compile_options(LiveRig PRIVATE $<$<CONFIG:Release>:/Zi>)
-    target_link_options(LiveRig PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
+    # The self-test is one long function with a big stack frame: room for it (address space only).
+    target_link_options(LiveRig PRIVATE /STACK:4194304 $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
 endif()
 
 target_link_libraries(LiveRig
