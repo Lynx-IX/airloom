@@ -719,6 +719,16 @@ Some controllers get more than MIDI-learn when they're plugged in. Without them,
     duck on/off, in its colour. Third row - the filter: low-pass on the left, open in the middle (white), high-pass on
     the right. Bottom row - the wash, from off (left) to full (right). The first three knobs turn the filter, wash and
     duck depth.
+- **Its screen** shows what the pads are for, so you can play without looking at the computer:
+  - **STEP:** the names of the groups, laid out like the pads. A group with something playing is filled in; small arrows
+    mean SELECT has more to show.
+  - **NOTE:** the instrument the pads play, its key, the tempo and the scene, and **REC** while a loop is recording.
+    **DRUM** shows its group the same way.
+  - **PERFORM:** what it's working on, the beat repeat being held, and bars for the filter, wash and duck depth.
+  - **Anything you move** takes over the screen for a moment: a knob, fader or button learned on any controller shows its
+    name and value (*Drums / Delay mix / 35%*), and a fader that hasn't been picked up yet says which way to move it.
+    Starting a sample shows its name, and whether it's waiting for the beat. With two Fires, a Fire's own controls show on
+    that one; other controllers show on both.
 - **REC** is ready-assigned to record a loop, like REC on screen: dim red when ready, bright red while recording,
   amber while overdubbing; it blinks during a count-in.
 - The Fire's **PLAY** button is a beat light while loops are playing or you're recording: green on beat 1, yellow

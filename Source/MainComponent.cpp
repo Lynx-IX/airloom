@@ -6687,8 +6687,13 @@ void MainComponent::updateFireLights (bool allOff)
     for (auto& fire : fireOutputs)
     {
         if (allOff)   // the mode buttons go dark too
+        {
             for (int n = MidiMap::fireStepModeNote; n <= MidiMap::firePerformModeNote; ++n)
                 fire.output->sendMessageNow (juce::MidiMessage::controllerEvent (1, n, 0));
+            fire.output->stopBackgroundThread();
+            const auto dark = FireScreen::pack (FireScreen::blank());
+            fire.output->sendMessageNow (juce::MidiMessage::createSysExMessage (dark.getData(), (int) dark.getSize()));
+        }
         if (! allOff && (lightShowOf (fire).on || firePageOf (fire) != FirePage::note))
             continue;   // showing the light show instead
 
@@ -6940,6 +6945,16 @@ void MainComponent::nudgeFireVolume (const juce::String& fireName, int steps)
         levels.add (instrumentName (i) + " " + (db <= -60.0 ? juce::String ("off") : juce::String (db, 1) + " dB"));
     }
 
+    if (! attached.empty())
+    {
+        auto& fader = inputsView.instrumentStrips[attached.front()]->strip.fader;
+        juce::StringArray names;
+        for (const int i : attached)
+            names.add (instrumentName (i));
+        showOnFires ({ names.joinIntoString (", "), "Volume", fader.getValue() <= -60.0 ? juce::String ("Off") : juce::String (fader.getValue(), 1) + " dB",
+                       {}, (float) fader.valueToProportionOfLength (fader.getValue()) }, fireName);
+    }
+
     infoMessage = levels.isEmpty() ? "No instrument plays from " + fireName
                                    : "Fire volume: " + levels.joinIntoString (",  ");
     repaint();
@@ -6974,6 +6989,8 @@ void MainComponent::shiftFireOctave (const juce::String& fireName, int direction
         PadLayout keys;
         keys.root = inst.padRoot;
         keys.octave = inst.padOctave;
+        if (moved.isEmpty())
+            showOnFires ({ instrumentName (i), "Octave", PadLayout::noteNames[keys.root] + juce::String (keys.octave), "on the bottom-left pad" }, fireName);
         moved.add (instrumentName (i) + ": bottom-left pad is " + PadLayout::noteNames[keys.root] + juce::String (keys.octave));
     }
 
@@ -8318,8 +8335,22 @@ const FxChain* MainComponent::fxChainOf (const juce::String& owner)
 // "fx.<owner>.<knob or switch>" in words: "Mic reverb on/off", "Drums delay mix".
 juce::String MainComponent::describeFxTarget (const juce::String& t) const
 {
-    const auto owner = t.fromFirstOccurrenceOf ("fx.", false, false).upToLastOccurrenceOf (".", false, false);
+    const auto who = fxOwnerName (t.fromFirstOccurrenceOf ("fx.", false, false).upToLastOccurrenceOf (".", false, false));
     const auto control = t.fromLastOccurrenceOf (".", false, false);
+
+    if (const auto* sw = findFxSwitch (control))
+        return who + " " + juce::String (sw->label).toLowerCase() + " on/off";
+    if (const auto* p = findFxParameter (control))
+    {
+        const auto* section = p->section != nullptr ? findFxSwitch (p->section) : nullptr;
+        return who + " " + (section != nullptr ? juce::String (section->label).toLowerCase() + " " : juce::String())
+                   + juce::String (p->label).toLowerCase();
+    }
+    return who + " " + control;
+}
+
+juce::String MainComponent::fxOwnerName (const juce::String& owner) const
+{
     const auto uid = owner.fromFirstOccurrenceOf (".", false, false);
 
     juce::String who;
@@ -8350,16 +8381,7 @@ juce::String MainComponent::describeFxTarget (const juce::String& t) const
     }
     if (who.isEmpty())
         who = "Effects that are gone";
-
-    if (const auto* sw = findFxSwitch (control))
-        return who + " " + juce::String (sw->label).toLowerCase() + " on/off";
-    if (const auto* p = findFxParameter (control))
-    {
-        const auto* section = p->section != nullptr ? findFxSwitch (p->section) : nullptr;
-        return who + " " + (section != nullptr ? juce::String (section->label).toLowerCase() + " " : juce::String())
-                   + juce::String (p->label).toLowerCase();
-    }
-    return who + " " + control;
+    return who;
 }
 
 bool MainComponent::changeFx (const juce::String& owner, const std::function<void (FxSettings&)>& changeSettings)
@@ -9563,6 +9585,7 @@ void MainComponent::enableMidiInputs()
     fireButtonState.clear();
     fireModeLit.clear();
     firePadsSent.clear();
+    fireScreenSent.clear();
     for (auto& d : juce::MidiOutput::getAvailableDevices())
     {
         if (ledOutput == nullptr && d.name.removeCharacters (" ").containsIgnoreCase (juce::String (MidiMap::midiMixName).removeCharacters (" ")))
@@ -9577,6 +9600,7 @@ void MainComponent::enableMidiInputs()
                     if ((port.isNotEmpty() && in.identifier.toLowerCase().upToLastOccurrenceOf ("#{", false, false) == port)
                         || (inputId.isEmpty() && in.name == d.name))
                         inputId = in.identifier;
+                out->startBackgroundThread();   // for its screen
                 fireOutputs.push_back ({ d.name, inputId, std::move (out) });
             }
     }
@@ -9757,6 +9781,8 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
                     theirs.palette = show.palette;
                 }
 
+                showOnFires ({ {}, "Light show", show.on ? FireVisualizer::patternName (show.pattern) : juce::String ("Off"),
+                               show.on ? FireVisualizer::paletteName (show.palette) : juce::String() }, device);
                 infoMessage = show.on ? device + " light show: " + FireVisualizer::patternName (show.pattern) + " in "
                                             + FireVisualizer::paletteName (show.palette)
                                             + "   (SHIFT + GRID < > pattern, SHIFT + PATTERN up/down colours, SHIFT + ALT off)"
@@ -9851,6 +9877,13 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
     for (auto& target : midiMap.findTargets (device, m))
     {
         const float proportion = (float) m.getControllerValue() / 127.0f;
+
+        // Once it's done what it does, the Fire's screen says where that is now.
+        const juce::ScopeGuard readout { [&]
+        {
+            if (! fireOutputs.empty() && (pressed || m.isController()))
+                showOnFires (readoutFor (target), device);
+        } };
 
         // An effect knob: "fx.<owner>.<knob>". Moving it switches its section on, as on screen.
         if (target.startsWith ("fx."))
@@ -11784,7 +11817,11 @@ bool MainComponent::handleFirePage (const juce::String& device, const juce::Midi
         {
             const auto place = FireSamples (liveSet.rows).at (pad, fireSamplesLine[fireKey (*fire)], liveSet.rows);
             if (pressed && place.row >= 0)
+            {
                 playPressed (place.row, place.slot);
+                const auto& r = liveSet.rows[(size_t) place.row];
+                showOnFires (readoutFor (r, r.slots[(size_t) place.slot]), device);
+            }
             updateFirePageLights();
             return true;
         }
@@ -11796,7 +11833,10 @@ bool MainComponent::handleFirePage (const juce::String& device, const juce::Midi
             const int slot = (3 - row) * 16 + col;   // like a drum machine: the first pad bottom-left
             if (pressed && r >= 0 && slot < (int) liveSet.rows[(size_t) r].slots.size()
                 && liveSet.rows[(size_t) r].slots[(size_t) slot].file != juce::File())
+            {
                 playPressed (r, slot);
+                showOnFires (readoutFor (liveSet.rows[(size_t) r], liveSet.rows[(size_t) r].slots[(size_t) slot]), device);
+            }
             return true;
         }
 
@@ -11941,6 +11981,255 @@ void MainComponent::updateFirePageLights()
             sendFirePads (fire, pads);
         }
     }
+    updateFireScreens();
+}
+
+//==============================================================================
+// The Fire's screen.
+
+void MainComponent::showOnFires (const FireScreen::Readout& what, const juce::String& device)
+{
+    const bool onlyThere = fireByName (device) != nullptr;
+    for (auto& fire : fireOutputs)
+        if (! onlyThere || fire.name == device)
+            fireReadouts[fireKey (fire)] = { what, juce::Time::getMillisecondCounter() + 1500 };
+}
+
+void MainComponent::updateFireScreens()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    for (auto& fire : fireOutputs)
+    {
+        const auto key = fireKey (fire);
+        const auto& readout = fireReadouts[key];
+        const auto picture = FireScreen::pack (readout.until > now ? FireScreen::readout (readout.shown) : firePagePicture (fire));
+
+        // When it changes, and now and then anyway in case one went missing.
+        auto& sent = fireScreenSent[key];
+        if (sent.picture == picture && now - sent.at < 3000)
+            continue;
+        sent = { picture, now };
+        juce::MidiBuffer message;
+        message.addEvent (juce::MidiMessage::createSysExMessage (picture.getData(), (int) picture.getSize()), 0);
+        fire.output->sendBlockOfMessages (message, (double) now + 1.0, 1000.0);
+    }
+}
+
+juce::Image MainComponent::firePagePicture (const FireOutput& fire)
+{
+    const auto page = firePageOf (fire);
+    if (page == FirePage::samples)
+    {
+        const FireSamples samples (liveSet.rows);
+        const int top = samples.limitTopLine (fireSamplesLine[fireKey (fire)]);
+        std::vector<FireScreen::Cell> cells;
+        for (int b = top * FireSamples::blocksPerLine; b < (int) samples.blocks.size() && cells.size() < 8; ++b)
+        {
+            const auto& block = samples.blocks[(size_t) b];
+            const auto& r = liveSet.rows[(size_t) block.row];
+            FireScreen::Cell cell { r.name, false };
+            if (block.firstSlot > 0)
+                cell.name << " (" << (block.firstSlot / FireSamples::perBlock + 1) << ")";
+            for (int s = block.firstSlot; s < juce::jmin ((int) r.slots.size(), block.firstSlot + FireSamples::perBlock); ++s)
+            {
+                const auto state = slotStateOf (r, r.slots[(size_t) s]);
+                cell.playing = cell.playing || state == StageView::State::playing || state == StageView::State::fadingIn
+                            || state == StageView::State::cuedStop;
+            }
+            cells.push_back (std::move (cell));
+        }
+        return FireScreen::samples (cells, top > 0, top < samples.lastTopLine());
+    }
+
+    if (page == FirePage::perform)
+    {
+        const auto values = performValuesFor (performTarget);
+        const int held = heldRepeatFor (performTarget);
+        return FireScreen::perform (performTarget.isEmpty() ? juce::String ("Master") : performTargetName (performTarget),
+                                    held >= 0 ? juce::String (Perform::MasterFx::repeatName (held)) : juce::String(),
+                                    values.filter, values.wash, duckDepthOf (performTarget));
+    }
+
+    juce::String name, detail;
+    if (page == FirePage::drum)
+    {
+        if (const int r = drumRowIndex(); r >= 0)
+        {
+            const auto& row = liveSet.rows[(size_t) r];
+            const auto count = std::count_if (row.slots.begin(), row.slots.end(), [] (const Slot& s) { return s.file != juce::File(); });
+            name = row.name;
+            detail = juce::String ((int) count) + (count == 1 ? " sample" : " samples");
+        }
+    }
+    else
+    {
+        juce::StringArray names;
+        for (int i = 0; i < (int) liveSet.instruments.size(); ++i)
+            if (instrumentEngines[(size_t) i]->getPlugin() != nullptr
+                && InstrumentChannel::playsFrom (midiSourceFor (i), fire.name, fire.inputId))
+                names.add (instrumentName (i));
+        name = names.isEmpty() ? juce::String ("Airloom") : names.joinIntoString (" + ");
+        PadLayout key;
+        if (names.isEmpty())
+            detail = "No instrument here";
+        else if (currentKey (key, fire.name, fire.inputId))
+            detail = key.keyName().isEmpty() ? juce::String ("Any key") : key.keyName();
+    }
+
+    using Rec = Looper::State;
+    const auto rec = looper.getState();
+    return FireScreen::playing (name, detail, bpmSlider.getTextFromValue (liveSet.bpm) + " BPM",
+                                juce::isPositiveAndBelow (activeScene, (int) liveSet.scenes.size()) ? liveSet.scenes[(size_t) activeScene].name : juce::String(),
+                                rec == Rec::recording || rec == Rec::finishing || rec == Rec::overdubbing);
+}
+
+FireScreen::Readout MainComponent::readoutFor (const Row& r, const Slot& s)
+{
+    using State = StageView::State;
+    const auto state = slotStateOf (r, s);
+    FireScreen::Readout out;
+    out.who = r.name;
+    out.value = s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension();
+    out.hint = s.oneShot                   ? ""
+             : state == State::loading     ? "Loading"
+             : state == State::cuedStart   ? "Starts on the beat"
+             : state == State::cuedStop    ? "Stops on the beat"
+             : state == State::idle        ? "Stopped" : "Playing";
+    return out;
+}
+
+FireScreen::Readout MainComponent::readoutFor (const juce::String& target)
+{
+    FireScreen::Readout out;
+    const auto onOff = [&out] (bool on) { out.value = on ? "On" : "Off"; };
+    const auto percent = [&out] (float v) { out.value = juce::String (juce::roundToInt (v * 100.0f)) + "%"; out.bar = v; };
+    const auto fader = [&] (juce::Slider& s)
+    {
+        const double db = s.getValue();
+        out.value = db <= -60.0 ? juce::String ("Off") : (db > 0.0 ? "+" : "") + juce::String (db, 1) + " dB";
+        out.bar = (float) s.valueToProportionOfLength (db);
+        // Not picked up yet (see SoftTakeover): which way to go to reach it.
+        if (const auto it = takeover.find (target); it != takeover.end() && ! it->second.locked)
+            out.hint = it->second.last < out.bar ? "Move up to pick it up" : "Move down to pick it up";
+    };
+
+    const auto control = target.fromLastOccurrenceOf (".", false, false);
+    const auto id = target.upToLastOccurrenceOf (".", false, false);
+    const auto uid = id.fromFirstOccurrenceOf (".", false, false);
+    const int n = target.getTrailingIntValue();
+
+    out.title = describeTarget (target);
+    if (out.title.startsWith ("the "))
+        out.title = out.title.substring (4);
+    out.title = out.title.substring (0, 1).toUpperCase() + out.title.substring (1);
+
+    if (target.startsWith ("fx."))
+    {
+        const auto owner = id.fromFirstOccurrenceOf ("fx.", false, false);
+        const auto* fx = fxSettingsOf (owner);
+        out.who = fxOwnerName (owner);
+        if (const auto* sw = findFxSwitch (control))
+        {
+            out.title = sw->label;
+            if (fx != nullptr)
+                onOff (fx->*(sw->member));
+        }
+        else if (const auto* p = findFxParameter (control))
+        {
+            const auto* section = p->section != nullptr ? findFxSwitch (p->section) : nullptr;
+            out.title = section != nullptr ? juce::String (section->label) + " " + juce::String (p->label).toLowerCase() : juce::String (p->label);
+            if (fx != nullptr)
+            {
+                out.value = fxValueText (*p, fx->*(p->member));
+                out.bar = (float) rangeOf (*p).convertTo0to1 (juce::jlimit (p->min, p->max, fx->*(p->member)));
+                out.fromMiddle = p->min == -p->max;
+            }
+        }
+    }
+    else if (control == "duck")
+    {
+        if (const auto ref = duckRef (id); ref.on != nullptr)
+            onOff (*ref.on);
+    }
+    else if (target.startsWith ("ch."))
+    {
+        int r = -1, s = -1;
+        if (findSlotByUid (uid, r, s))
+        {
+            if (control == "vol")
+            {
+                if (r < rowViews.size())
+                    if (auto* card = rowViews[r]->getChannelCard (s))
+                        fader (card->getVolumeSlider());
+            }
+            else if (control == "play")
+                out = readoutFor (liveSet.rows[(size_t) r], liveSet.rows[(size_t) r].slots[(size_t) s]);
+        }
+    }
+    else if (target.startsWith ("grp."))
+    {
+        for (int r = 0; r < (int) liveSet.rows.size() && r < rowViews.size(); ++r)
+            if (liveSet.rows[(size_t) r].uid == uid)
+            {
+                if (control == "mute") out.value = liveSet.rows[(size_t) r].muted ? "Muted" : "On";
+                else                   fader (rowViews[r]->strip.fader);
+            }
+    }
+    else if (target.startsWith ("live."))
+    {
+        if (const int g = liveGroupIndex (uid); g >= 0 && g < liveGroupViews.size())
+        {
+            if (control == "mute") out.value = liveSet.liveGroups[(size_t) g].muted ? "Muted" : "On";
+            else                   fader (liveGroupViews[g]->strip.fader);
+        }
+    }
+    else if (target.startsWith ("perf."))
+    {
+        const auto base = target.upToFirstOccurrenceOf ("@", false, false), on = target.fromFirstOccurrenceOf ("@", false, false);
+        const auto values = performValuesFor (on);
+        out.who = on.isNotEmpty() ? performTargetName (on) : juce::String ("Master");
+        out.title = base == "perf.filter" ? "Filter" : base == "perf.wash" ? "Wash" : base == "perf.duckDepth" ? "Duck depth" : "Beat repeat";
+        if (base == "perf.filter")
+        {
+            out.value = values.filter == 0.0f ? juce::String ("Open") : (values.filter < 0.0f ? "Low " : "High ")
+                                                                            + juce::String (juce::roundToInt (std::abs (values.filter) * 100.0f)) + "%";
+            out.bar = (values.filter + 1.0f) * 0.5f;
+            out.fromMiddle = true;
+        }
+        else if (base == "perf.wash")       percent (values.wash);
+        else if (base == "perf.duckDepth")  percent (duckDepthOf (on));
+        else if (const int held = heldRepeatFor (on); held >= 0)
+            out.value = Perform::MasterFx::repeatName (held);
+        else
+            onOff (false);
+    }
+    else if (target.startsWith ("scene."))
+    {
+        out.title = "Scene";
+        if (juce::isPositiveAndBelow (activeScene, (int) liveSet.scenes.size()))
+            out.value = liveSet.scenes[(size_t) activeScene].name;
+    }
+    else if (target == "fader.master")
+        fader (masterStrip.fader);
+    else if (target.startsWith ("instFader.") && n < inputsView.instrumentStrips.size())
+        fader (inputsView.instrumentStrips[n]->strip.fader);
+    else if (target.startsWith ("inputFader.") && n < inputsView.inputStrips.size())
+        fader (inputsView.inputStrips[n]->strip.fader);
+    else if (target.startsWith ("instMute.") && n < (int) liveSet.instruments.size())
+        out.value = liveSet.instruments[(size_t) n].muted ? "Muted" : "On";
+    else if (target.startsWith ("inputMute.") && n < (int) liveSet.inputs.size())
+        out.value = liveSet.inputs[(size_t) n].muted ? "Muted" : "On";
+    else if (target.startsWith ("instSolo.") && n < (int) liveSet.instruments.size())
+        onOff (liveSet.instruments[(size_t) n].soloed);
+    else if (target.startsWith ("arm.") && n < (int) liveSet.inputs.size())
+        onOff (liveSet.inputs[(size_t) n].armed);
+    else if (target == "bpm" || target == "tap")
+        out.value = bpmSlider.getTextFromValue (liveSet.bpm) + " BPM";
+    else if (target == "click")
+        onOff (clickButton.getToggleState());
+    else if (target == "mute")
+        out.value = outputMuted ? "Muted" : "On";
+    return out;
 }
 
 //==============================================================================

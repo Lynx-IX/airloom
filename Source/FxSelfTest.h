@@ -41,6 +41,7 @@
 #include "BottomBarLayout.h"
 #include "PianoRoll.h"
 #include "FireSamples.h"
+#include "FireScreen.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -449,6 +450,79 @@ namespace FxSelfTest
 
         const std::vector<Row> none;
         check (FireSamples (none).at (0, 3, none).row == -1 && FireSamples (none).lastTopLine() == 0, "Fire SAMPLES: an empty set is fine");
+    }
+
+    // ---- The Fire's screen: the message, and its pages drawn ----
+    inline void checkFireScreen (const Check& check)
+    {
+        // Each dot alone lights exactly one bit, no two the same, always in the low seven.
+        std::set<std::pair<size_t, int>> used;
+        bool oneEach = true;
+        for (int y = 0; y < FireScreen::height; y += 3)
+            for (int x = y % 2; x < FireScreen::width; x += 5)
+            {
+                juce::Image dot (juce::Image::RGB, FireScreen::width, FireScreen::height, true, juce::SoftwareImageType());
+                dot.setPixelAt (x, y, juce::Colours::white);
+                const auto m = FireScreen::pack (dot);
+                int lit = 0;
+                for (size_t i = 10; i < m.getSize(); ++i)
+                    for (int b = 0; b < 8; ++b)
+                        if (((juce::uint8) m[i] >> b) & 1)
+                        {
+                            ++lit;
+                            oneEach = oneEach && b < 7 && used.insert ({ i, b }).second;
+                        }
+                oneEach = oneEach && lit == 1;
+            }
+        const auto blank = FireScreen::pack (FireScreen::blank());
+        auto at = [&blank] (size_t i) { return (int) (juce::uint8) blank[i]; };
+        check (oneEach && blank.getSize() == 6 + 1175 && at (0) == 0x47 && at (2) == 0x43 && at (3) == 0x0e && at (4) * 128 + at (5) == 1175
+                   && at (6) == 0 && at (7) == 7 && at (8) == 0 && at (9) == 0x7f,
+               "Fire screen: a picture packs into its message, a bit for each dot");
+
+        check (fxValueText (*findFxParameter ("delayMix"), 0.35) == "35%" && fxValueText (*findFxParameter ("eqMidHz"), 2500.0) == "2.50 kHz"
+                   && fxValueText (*findFxParameter ("reverbDamping"), 0.5) == "Warm" && fxValueText (*findFxParameter ("pan"), -0.2) == "L20"
+                   && fxValueText (*findFxParameter ("filterLfoRate"), 0.0) == "Still" && fxValueText (*findFxParameter ("delayTone"), 0.5) == "50%"
+                   && fxValueText (*findFxParameter ("motionWidth"), 2.0) == "200%" && fxValueText (*findFxParameter ("eqMidWidth"), 0.7) == "0.70 oct",
+               "Effect values read the same on the card and the Fire's screen");
+
+        const std::vector<juce::Image> pictures {
+            FireScreen::samples ({ { "One-shots" }, { "Pads", true }, { "Ambient" }, { "Drums", true }, { "Loops A minor" }, { "Group 6" }, { "Loops E major" } }, false, false),
+            FireScreen::samples ({ { "Drums", true }, { "Drums (2)" }, { "Pads" }, { "Vocals" }, { "Live Loops", true }, { "FX" }, { "Bass" }, { "Ambient" } }, true, true),
+            FireScreen::playing ("Flume Pad", "A minor", "72 BPM", "Intro", false),
+            FireScreen::playing ("Flume Pad + Vital Bass", "Any key", "123.45 BPM", "Verse", true),
+            FireScreen::perform ("Master", "1/8", -0.4f, 0.3f, 0.8f),
+            FireScreen::perform ("Loops E major", {}, 0.0f, 0.0f, 1.0f),
+            FireScreen::readout ({ "Drums", "Delay mix", "35%", {}, 0.35f }),
+            FireScreen::readout ({ "Flume Pad", "EQ low mid freq", "2.50 kHz", {}, 0.6f }),
+            FireScreen::readout ({ "Flute", "Pan", "L20", {}, 0.4f, true }),
+            FireScreen::readout ({ {}, "Drums fader", "-12.5 dB", "Move up to pick it up", 0.5f }),
+            FireScreen::readout ({ "Ambient", {}, "Forest rain at dawn", "Starts on the beat" }),
+            FireScreen::readout ({ {}, "Undo", {}, {} }),
+        };
+        // As they'd look, four times the size, dots on or off only.
+        constexpr int zoom = 4, across = 3;
+        juce::Image sheet (juce::Image::RGB, across * (FireScreen::width * zoom + 12) + 12,
+                           (int) (pictures.size() + across - 1) / across * (FireScreen::height * zoom + 12) + 12, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (sheet);
+            g.fillAll (juce::Colour (0xff404040));
+            for (int i = 0; i < (int) pictures.size(); ++i)
+            {
+                const int left = 12 + i % across * (FireScreen::width * zoom + 12), top = 12 + i / across * (FireScreen::height * zoom + 12);
+                g.setColour (juce::Colours::black);
+                g.fillRect (left, top, FireScreen::width * zoom, FireScreen::height * zoom);
+                g.setColour (juce::Colours::white);
+                for (int y = 0; y < FireScreen::height; ++y)
+                    for (int x = 0; x < FireScreen::width; ++x)
+                        if (FireScreen::isLit (pictures[(size_t) i], x, y))
+                            g.fillRect (left + x * zoom, top + y * zoom, zoom, zoom);
+            }
+        }
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-fire-screen.png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "Fire screen pages drawn to " + file.getFullPathName());
     }
 
     inline juce::String run()
@@ -4410,6 +4484,7 @@ namespace FxSelfTest
 
         checkEffectsCard (check);
         checkFireSamples (check);
+        checkFireScreen (check);
 
         // ---- The FX panel and Settings, for a look ----
         {

@@ -28,6 +28,30 @@ inline juce::NormalisableRange<double> midiRangeOf (const FxParameter& p)
     return rangeOf (p);
 }
 
+// An effect setting in words, as the card and the Fire's screen show it: "+3.0 dB", "2.50 kHz", "Warm", "L20".
+inline juce::String fxValueText (const FxParameter& p, double v)
+{
+    const juce::String name (p.name);
+    if (name == "pan")
+    {
+        const int amount = juce::roundToInt (std::abs (v) * 100.0);
+        return amount == 0 ? juce::String ("C") : (v < 0 ? "L" : "R") + juce::String (amount);
+    }
+    if (name == "reverbDamping" || name == "tapeTone")
+        return v < 0.34 ? "Bright" : v < 0.67 ? "Warm" : "Dark";
+    if (name.endsWith ("Db"))                                return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB";
+    if (name.endsWith ("Ms"))                                return juce::String (juce::roundToInt (v)) + " ms";
+    if (name.endsWith ("Hz"))
+        return v >= 1000.0 ? juce::String (v / 1000.0, v < 10000.0 ? 2 : 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
+    if (name == "filterLfoRate" && v <= 0.0)                 return "Still";
+    if (name.endsWith ("Rate"))                              return juce::String (v, 2) + " Hz";
+    if (name == "filterLfoDepth")                            return juce::String (v, 1) + " oct";
+    if (name.startsWith ("eq") && name.endsWith ("Width"))   return juce::String (v, 2) + " oct";
+    if (name == "compRatio")                                 return juce::String (v, 1) + ":1";
+    if (name == "reverbDecay")                               return juce::String (v, 1) + " s";
+    return juce::String (juce::roundToInt (v * 100.0)) + "%";
+}
+
 // Pop-up editor for one channel's effects chain - or, as the Space panel, for the shared
 // reverb. Every change is reported at once through onChange; right-clicking a knob asks
 // (through onKnobRightClick) to assign it to a MIDI control.
@@ -60,32 +84,32 @@ public:
         if (kind == Kind::space)
         {
             auto& space = addSection ("Space reverb", nullptr);
-            addKnob (space, "reverbDecay", [] (double v) { return juce::String (v, 1) + " s"; });
-            addKnob (space, "reverbSize", formatPercent);
-            addKnob (space, "reverbDamping", formatTone);
-            addKnob (space, "reverbPredelayMs", formatMs);
-            addKnob (space, "reverbMod", formatPercent);
-            addKnob (space, "reverbShimmer", formatPercent);
-            addKnob (space, "reverbMix", formatPercent, "Return");
+            addKnob (space, "reverbDecay");
+            addKnob (space, "reverbSize");
+            addKnob (space, "reverbDamping");
+            addKnob (space, "reverbPredelayMs");
+            addKnob (space, "reverbMod");
+            addKnob (space, "reverbShimmer");
+            addKnob (space, "reverbMix", "Return");
             updateLooks();
             setSize (720, 210);
             return;
         }
 
         auto& channel = addSection ("Channel", nullptr);
-        addKnob (channel, "gainDb", formatDb);
-        addKnob (channel, "pan", formatPan);
-        addKnob (channel, "spaceSend", formatPercent);
+        addKnob (channel, "gainDb");
+        addKnob (channel, "pan");
+        addKnob (channel, "spaceSend");
 
         auto& gate = addSection ("Gate", &F::gateOn);
-        addKnob (gate, "gateThresholdDb", formatDb);
+        addKnob (gate, "gateThresholdDb");
 
         auto& swell = addSection ("Swell", &F::swellOn);
-        addKnob (swell, "swellAttackMs", formatMs);
-        addKnob (swell, "swellThresholdDb", formatDb);
+        addKnob (swell, "swellAttackMs");
+        addKnob (swell, "swellThresholdDb");
 
         auto& lowCut = addSection ("Low cut", &F::lowCutOn);
-        addKnob (lowCut, "lowCutHz", formatHz);
+        addKnob (lowCut, "lowCutHz");
 
         auto& eq = addSection ("EQ", &F::eqOn);
         eqSection = &eq;
@@ -101,28 +125,28 @@ public:
         listenButton.onClick = [this] { eqGraph->setListening (listenButton.getToggleState()); };
         board.addAndMakeVisible (listenButton);
         // The chosen point's knobs (see showEqPoint).
-        addKnob (eq, "eqMidHz", formatHz, "Freq");
-        addKnob (eq, "eqMidDb", formatDb, "Gain");
-        addKnob (eq, "eqMidWidth", [] (double v) { return juce::String (v, 2) + " oct"; }, "Width");
+        addKnob (eq, "eqMidHz", "Freq");
+        addKnob (eq, "eqMidDb", "Gain");
+        addKnob (eq, "eqMidWidth", "Width");
 
         auto& comp = addSection ("Compressor", &F::compOn);
-        addKnob (comp, "compThresholdDb", formatDb);
-        addKnob (comp, "compRatio", [] (double v) { return juce::String (v, 1) + ":1"; });
-        addKnob (comp, "compReleaseMs", formatMs);
-        addKnob (comp, "compMakeupDb", formatDb);
+        addKnob (comp, "compThresholdDb");
+        addKnob (comp, "compRatio");
+        addKnob (comp, "compReleaseMs");
+        addKnob (comp, "compMakeupDb");
 
         auto& tape = addSection ("Tape", &F::tapeOn);
-        addKnob (tape, "tapeDrive", formatPercent);
-        addKnob (tape, "tapeWow", formatPercent);
-        addKnob (tape, "tapeTone", formatTone);
+        addKnob (tape, "tapeDrive");
+        addKnob (tape, "tapeWow");
+        addKnob (tape, "tapeTone");
 
         auto& filter = addSection ("Filter", &F::filterOn);
         highPassButton.setButtonText ("High-pass");
         addToggle (filter, highPassButton, &F::filterHighPass);
-        addKnob (filter, "filterCutoffHz", formatHz);
-        addKnob (filter, "filterResonance", formatPercent);
-        addKnob (filter, "filterLfoRate", [] (double v) { return v <= 0.0 ? juce::String ("Still") : juce::String (v, 2) + " Hz"; });
-        addKnob (filter, "filterLfoDepth", [] (double v) { return juce::String (v, 1) + " oct"; });
+        addKnob (filter, "filterCutoffHz");
+        addKnob (filter, "filterResonance");
+        addKnob (filter, "filterLfoRate");
+        addKnob (filter, "filterLfoDepth");
 
         auto& octave = addSection ("Octave", &F::octaveOn);
         for (int i = 0; i < numShiftIntervals; ++i)
@@ -130,12 +154,12 @@ public:
         intervalBox.setSelectedId (settings.octaveInterval + 1, juce::dontSendNotification);
         intervalBox.onChange = [this, &octave] { settings.octaveInterval = intervalBox.getSelectedId() - 1; switchOn (octave); changed(); };
         addExtra (octave, intervalBox);
-        addKnob (octave, "octaveMix", formatPercent);
+        addKnob (octave, "octaveMix");
 
         auto& chorus = addSection ("Chorus", &F::chorusOn);
-        addKnob (chorus, "chorusRate", [] (double v) { return juce::String (v, 2) + " Hz"; });
-        addKnob (chorus, "chorusDepth", formatPercent);
-        addKnob (chorus, "chorusMix", formatPercent);
+        addKnob (chorus, "chorusRate");
+        addKnob (chorus, "chorusDepth");
+        addKnob (chorus, "chorusMix");
 
         auto& delay = addSection ("Delay", &F::delayOn);
         syncButton.setButtonText ("Sync to BPM");
@@ -147,25 +171,25 @@ public:
         addExtra (delay, divisionBox);
         pingPongButton.setButtonText ("Ping-pong");
         addToggle (delay, pingPongButton, &F::delayPingPong);
-        timeKnob = &addKnob (delay, "delayMs", formatMs);
-        addKnob (delay, "delayFeedback", formatPercent);
-        addKnob (delay, "delayTone", formatPercent);
-        addKnob (delay, "delayMix", formatPercent);
+        timeKnob = &addKnob (delay, "delayMs");
+        addKnob (delay, "delayFeedback");
+        addKnob (delay, "delayTone");
+        addKnob (delay, "delayMix");
 
         auto& reverb = addSection ("Reverb", &F::reverbOn);
-        addKnob (reverb, "reverbDecay", [] (double v) { return juce::String (v, 1) + " s"; });
-        addKnob (reverb, "reverbSize", formatPercent);
-        addKnob (reverb, "reverbDamping", formatTone);
-        addKnob (reverb, "reverbPredelayMs", formatMs);
-        addKnob (reverb, "reverbMod", formatPercent);
-        addKnob (reverb, "reverbShimmer", formatPercent);
-        addKnob (reverb, "reverbMix", formatPercent);
-        addKnob (reverb, "reverbDry", formatPercent);
+        addKnob (reverb, "reverbDecay");
+        addKnob (reverb, "reverbSize");
+        addKnob (reverb, "reverbDamping");
+        addKnob (reverb, "reverbPredelayMs");
+        addKnob (reverb, "reverbMod");
+        addKnob (reverb, "reverbShimmer");
+        addKnob (reverb, "reverbMix");
+        addKnob (reverb, "reverbDry");
 
         auto& motion = addSection ("Motion", &F::motionOn);
-        addKnob (motion, "motionWidth", formatPercent);
-        addKnob (motion, "motionPanRate", [] (double v) { return juce::String (v, 2) + " Hz"; });
-        addKnob (motion, "motionPanDepth", formatPercent);
+        addKnob (motion, "motionWidth");
+        addKnob (motion, "motionPanRate");
+        addKnob (motion, "motionPanDepth");
 
         for (const auto& section : fxSections)
         {
@@ -363,20 +387,10 @@ private:
         juce::Rectangle<int> area;
     };
 
-    static juce::String formatDb (double v)      { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; }
-    static juce::String formatMs (double v)      { return juce::String (juce::roundToInt (v)) + " ms"; }
-    static juce::String formatPercent (double v) { return juce::String (juce::roundToInt (v * 100.0)) + "%"; }
-    static juce::String formatHz (double v)      { return v >= 1000.0 ? juce::String (v / 1000.0, v < 10000.0 ? 2 : 1) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz"; }
-    static juce::String formatTone (double v)    { return v < 0.34 ? juce::String ("Bright") : v < 0.67 ? juce::String ("Warm") : juce::String ("Dark"); }
-    static juce::String formatPan (double v)
-    {
-        const int amount = juce::roundToInt (std::abs (v) * 100.0);
-        return amount == 0 ? juce::String ("C") : (v < 0 ? "L" : "R") + juce::String (amount);
-    }
-
     // What was typed into a knob's box: "4k" and "4 kHz" are 4000, "30" and "30%" are 0.3, "L20" is left.
-    static double parseValue (const juce::String& text, const std::function<juce::String (double)>& format)
+    static double parseValue (const juce::String& text, const FxParameter& p)
     {
+        auto format = [&p] (double v) { return fxValueText (p, v); };
         const auto t = text.trim().toLowerCase();
         const double number = t.trimCharactersAtStart ("lrc+ ").getDoubleValue();
         if (format (100.0) == "100 Hz")
@@ -469,8 +483,7 @@ private:
         return *s;
     }
 
-    juce::Slider& addKnob (Section& s, const char* parameterName, std::function<juce::String (double)> format,
-                           const juce::String& labelOverride = {})
+    juce::Slider& addKnob (Section& s, const char* parameterName, const juce::String& labelOverride = {})
     {
         const auto* p = findFxParameter (parameterName);
         jassert (p != nullptr);
@@ -488,14 +501,14 @@ private:
         knob->setNormalisableRange (rangeOf (*p));
         knob->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 64, 18);
         knob->setColour (juce::Slider::rotarySliderFillColourId, accent);
-        knob->textFromValueFunction = format;
-        knob->valueFromTextFunction = [format] (const juce::String& text) { return parseValue (text, format); };
+        // Looked up when it's used: the EQ's knobs change what they're for.
+        const auto index = s.parameters.size() - 1;
+        knob->textFromValueFunction = [&s, index] (double v) { return fxValueText (*s.parameters[index], v); };
+        knob->valueFromTextFunction = [&s, index] (const juce::String& text) { return parseValue (text, *s.parameters[index]); };
         knob->setDoubleClickReturnValue (true, (kind == Kind::space ? SpaceReverb::defaults() : FxSettings{}).*(p->member));
         knob->setValue (settings.*(p->member), juce::dontSendNotification);
         knob->updateText();
 
-        // Looked up when it's used: the EQ's knobs change what they're for.
-        const auto index = s.parameters.size() - 1;
         knob->onValueChange = [this, &s, knob, index]
         {
             settings.*(s.parameters[index]->member) = knob->getValue();

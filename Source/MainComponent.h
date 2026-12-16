@@ -39,6 +39,7 @@
 #include "StageView.h"
 #include "PresetName.h"
 #include "FireSamples.h"
+#include "FireScreen.h"
 #include "FireVisualizer.h"
 #include "SamplePool.h"
 #include "SetRecorder.h"
@@ -669,6 +670,19 @@ private:
     std::map<juce::String, int> fireSamplesLine;     // how far down each Fire's SAMPLES page is scrolled
     void showFireSamplesInfo (const FireOutput& fire);
     void scrollFireSamples (FireOutput& fire, int topLine);
+
+    // Each Fire's screen: its page, or for a moment the control just moved (see FireScreen). Pictures
+    // go out on the output's own thread, since sending one takes a while.
+    struct FireReadout { FireScreen::Readout shown; juce::uint32 until = 0; };
+    std::map<juce::String, FireReadout> fireReadouts;
+    struct FireScreenSent { juce::MemoryBlock picture; juce::uint32 at = 0; };
+    std::map<juce::String, FireScreenSent> fireScreenSent;
+    void updateFireScreens();
+    juce::Image firePagePicture (const FireOutput& fire);
+    void showOnFires (const FireScreen::Readout& what, const juce::String& device);   // a Fire's own control: on that Fire, else on all
+    FireScreen::Readout readoutFor (const juce::String& target);                      // what a MIDI target is at now
+    FireScreen::Readout readoutFor (const Row& r, const Slot& s);                     // a sample just pressed
+    juce::String fxOwnerName (const juce::String& owner) const;
     StageView::State slotStateOf (const Row& r, const Slot& s);
     std::map<juce::String, FirePage> firePages;      // by Fire (USB path, else name); NOTE when missing
     std::map<juce::String, juce::String> firePadsSent;   // what each Fire's pads last showed on a page
