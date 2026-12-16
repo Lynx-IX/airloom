@@ -1958,6 +1958,19 @@ void MainComponent::setStageMode (bool on)
     resized();
 }
 
+StageView::State MainComponent::slotStateOf (const Row& r, const Slot& s)
+{
+    using State = StageView::State;
+    auto& engine = engineFor (r);
+    const auto cue = engine.cueFor (s.id);
+    return s.loading                       ? State::loading
+         : cue == LoopChannel::Cue::start   ? State::cuedStart
+         : cue == LoopChannel::Cue::stop    ? State::cuedStop
+         : s.playing                        ? (engine.isFadingIn (s.id) ? State::fadingIn : State::playing)
+         : s.flashUntil > juce::Time::getMillisecondCounter() ? State::playing
+                                                              : State::idle;
+}
+
 void MainComponent::updateStageView()
 {
     if (! stageMode)
@@ -1971,27 +1984,17 @@ void MainComponent::updateStageView()
         c.morphProgress = (float) juce::jlimit (0.0, 1.0, (juce::Time::getMillisecondCounterHiRes() - morphStartMs) / morphMs);
     c.outputMuted = outputMuted;
 
-    const auto now = juce::Time::getMillisecondCounter();
     for (int ri = 0; ri < (int) liveSet.rows.size(); ++ri)
     {
         const auto& r = liveSet.rows[(size_t) ri];
         StageView::Group grp { r.name, Theme::rowColour (r.colour), r.muted, ri, {} };
-        auto& engine = engineFor (r);
         for (int si = 0; si < (int) r.slots.size(); ++si)
         {
             const auto& s = r.slots[(size_t) si];
             if (s.file == juce::File())
                 continue;
 
-            using State = StageView::State;
-            const auto cue = engine.cueFor (s.id);
-            const State state = s.loading                       ? State::loading
-                              : cue == LoopChannel::Cue::start   ? State::cuedStart
-                              : cue == LoopChannel::Cue::stop    ? State::cuedStop
-                              : s.playing                        ? (engine.isFadingIn (s.id) ? State::fadingIn : State::playing)
-                              : s.flashUntil > now               ? State::playing
-                                                                 : State::idle;
-            grp.tiles.push_back ({ s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension(), ri, si, state, s.oneShot });
+            grp.tiles.push_back ({ s.label.isNotEmpty() ? s.label : s.file.getFileNameWithoutExtension(), ri, si, slotStateOf (r, s), s.oneShot });
         }
         if (! grp.tiles.empty())
             c.groups.push_back (std::move (grp));
@@ -6684,7 +6687,7 @@ void MainComponent::updateFireLights (bool allOff)
     for (auto& fire : fireOutputs)
     {
         if (allOff)   // the mode buttons go dark too
-            for (int n = MidiMap::fireNoteModeNote; n <= MidiMap::firePerformModeNote; ++n)
+            for (int n = MidiMap::fireStepModeNote; n <= MidiMap::firePerformModeNote; ++n)
                 fire.output->sendMessageNow (juce::MidiMessage::controllerEvent (1, n, 0));
         if (! allOff && (lightShowOf (fire).on || firePageOf (fire) != FirePage::note))
             continue;   // showing the light show instead
@@ -9774,7 +9777,7 @@ void MainComponent::handleMidi (const juce::String& device, const juce::MidiMess
         return;
     }
 
-    // A Fire's NOTE / DRUM / PERFORM pages.
+    // A Fire's NOTE / DRUM / PERFORM / SAMPLES pages.
     if (device.containsIgnoreCase (MidiMap::fireName) && handleFirePage (device, m, pressed))
         return;
 
@@ -11726,6 +11729,10 @@ void MainComponent::setFirePage (FireOutput& fire, FirePage page)
         infoMessage = fire.name + ": DRUM - " + (r >= 0 ? "the pads play " + liveSet.rows[(size_t) r].name + " (bottom-left is the first)"
                                                            : juce::String ("no group to play yet - chop a loop to pads"));
     }
+    else if (page == FirePage::samples)
+    {
+        showFireSamplesInfo (fire);
+    }
     else
     {
         infoMessage = fire.name + ": PERFORM - top row: hold to repeat (1/4 to 1/32); 2nd row: duck groups; "
@@ -11733,6 +11740,14 @@ void MainComponent::setFirePage (FireOutput& fire, FirePage page)
     }
     updateFirePageLights();
     repaint();
+}
+
+void MainComponent::showFireSamplesInfo (const FireOutput& fire)
+{
+    const FireSamples page (liveSet.rows);
+    const auto names = page.namesShown (fireSamplesLine[fireKey (fire)], liveSet.rows);
+    infoMessage = fire.name + ": SAMPLES - " + (names.isEmpty() ? juce::String ("no samples in the set yet") : names.joinIntoString (", "))
+                + (page.lastTopLine() > 0 ? "   (turn SELECT for the rest, press it for the top)" : "");
 }
 
 bool MainComponent::handleFirePage (const juce::String& device, const juce::MidiMessage& m, bool pressed)
@@ -11744,18 +11759,35 @@ bool MainComponent::handleFirePage (const juce::String& device, const juce::Midi
     if (m.isNoteOnOrOff())
     {
         const int note = m.getNoteNumber();
-        if (note >= MidiMap::fireNoteModeNote && note <= MidiMap::firePerformModeNote && midiMap.findTargets (device, m).isEmpty())
+        if (note >= MidiMap::fireStepModeNote && note <= MidiMap::firePerformModeNote && midiMap.findTargets (device, m).isEmpty())
         {
             if (pressed)
-                setFirePage (*fire, note == MidiMap::fireNoteModeNote ? FirePage::note
+                setFirePage (*fire, note == MidiMap::fireStepModeNote ? FirePage::samples
+                                  : note == MidiMap::fireNoteModeNote ? FirePage::note
                                   : note == MidiMap::fireDrumModeNote ? FirePage::drum : FirePage::perform);
             return true;
         }
 
         const auto page = firePageOf (*fire);
+        if (page == FirePage::samples && note == MidiMap::fireSelectPressNote && midiMap.findTargets (device, m).isEmpty())
+        {
+            if (pressed)
+                scrollFireSamples (*fire, 0);
+            return true;
+        }
+
         const int pad = note - InstrumentChannel::firstFirePadNote;
         if (page == FirePage::note || ! juce::isPositiveAndBelow (pad, 64))
             return false;
+
+        if (page == FirePage::samples)
+        {
+            const auto place = FireSamples (liveSet.rows).at (pad, fireSamplesLine[fireKey (*fire)], liveSet.rows);
+            if (pressed && place.row >= 0)
+                playPressed (place.row, place.slot);
+            updateFirePageLights();
+            return true;
+        }
 
         const int row = pad / 16, col = pad % 16;   // row 0 is the top
         if (page == FirePage::drum)
@@ -11791,6 +11823,15 @@ bool MainComponent::handleFirePage (const juce::String& device, const juce::Midi
         return true;
     }
 
+    // On SAMPLES, SELECT scrolls: a line of pads a click.
+    if (m.isController() && firePageOf (*fire) == FirePage::samples && m.getControllerNumber() == MidiMap::fireSelectKnobCC
+        && midiMap.findTargets (device, m).isEmpty())
+    {
+        if (const int steps = MidiMap::relativeSteps (m.getControllerValue()); steps != 0)
+            scrollFireSamples (*fire, FireSamples (liveSet.rows).limitTopLine (fireSamplesLine[fireKey (*fire)]) + (steps > 0 ? 1 : -1));
+        return true;
+    }
+
     // On PERFORM, its first three knobs turn the filter, wash and duck depth (unless given other jobs).
     if (m.isController() && firePageOf (*fire) == FirePage::perform)
     {
@@ -11809,6 +11850,14 @@ bool MainComponent::handleFirePage (const juce::String& device, const juce::Midi
     return false;
 }
 
+void MainComponent::scrollFireSamples (FireOutput& fire, int topLine)
+{
+    fireSamplesLine[fireKey (fire)] = FireSamples (liveSet.rows).limitTopLine (topLine);
+    showFireSamplesInfo (fire);
+    updateFirePageLights();
+    repaint();
+}
+
 void MainComponent::updateFirePageLights()
 {
     for (auto& fire : fireOutputs)
@@ -11820,8 +11869,8 @@ void MainComponent::updateFirePageLights()
         if (fireModeLit.find (key) == fireModeLit.end() || fireModeLit[key] != (int) page)
         {
             fireModeLit[key] = (int) page;
-            for (int n = MidiMap::fireNoteModeNote; n <= MidiMap::firePerformModeNote; ++n)
-                fire.output->sendMessageNow (juce::MidiMessage::controllerEvent (1, n, n - MidiMap::fireNoteModeNote == (int) page ? 2 : 0));
+            for (int n = MidiMap::fireStepModeNote; n <= MidiMap::firePerformModeNote; ++n)
+                fire.output->sendMessageNow (juce::MidiMessage::controllerEvent (1, n, n == fireModeNote (page) ? 2 : 0));
         }
         if (page == FirePage::note)
             continue;
@@ -11838,6 +11887,22 @@ void MainComponent::updateFirePageLights()
                     if (row.slots[(size_t) s].file != juce::File())
                         pads[(size_t) ((3 - s / 16) * 16 + s % 16)] = colour.withMultipliedBrightness (row.slots[(size_t) s].playing ? 1.0f : 0.3f);
             }
+        }
+        else if (page == FirePage::samples)
+        {
+            // Dim: ready. Bright: playing. Blinking: loading, or waiting for the beat to start or stop.
+            const FireSamples samples (liveSet.rows);
+            const bool blinkOn = (juce::Time::getMillisecondCounter() / 250) % 2 == 0;
+            for (int pad = 0; pad < 64; ++pad)
+                if (const auto place = samples.at (pad, fireSamplesLine[key], liveSet.rows); place.row >= 0)
+                {
+                    const auto& row = liveSet.rows[(size_t) place.row];
+                    const auto state = slotStateOf (row, row.slots[(size_t) place.slot]);
+                    using State = StageView::State;
+                    const float level = state == State::idle ? 0.3f
+                                      : state == State::playing || state == State::fadingIn ? 1.0f : blinkOn ? 1.0f : 0.1f;
+                    pads[(size_t) pad] = Theme::rowColour (row.colour).withMultipliedBrightness (level);
+                }
         }
         else
         {

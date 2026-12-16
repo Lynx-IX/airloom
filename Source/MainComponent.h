@@ -38,6 +38,7 @@
 #include "SceneBar.h"
 #include "StageView.h"
 #include "PresetName.h"
+#include "FireSamples.h"
 #include "FireVisualizer.h"
 #include "SamplePool.h"
 #include "SetRecorder.h"
@@ -658,8 +659,17 @@ private:
     void addDuckMenu (juce::PopupMenu& m, const juce::String& id, std::vector<PerformPanel::Target>& sources);
     bool handleDuckMenu (const juce::String& id, int choice, const std::vector<PerformPanel::Target>& sources);
 
-    // A Fire's pages: NOTE (pads play its instruments), DRUM (the chop group), PERFORM (the above).
-    enum class FirePage { note, drum, perform };
+    // A Fire's pages: NOTE (pads play its instruments), DRUM (the chop group), PERFORM (the above),
+    // and on its STEP button SAMPLES (every group's samples, see FireSamples).
+    enum class FirePage { note, drum, perform, samples };
+    static int fireModeNote (FirePage p)
+    {
+        return p == FirePage::samples ? MidiMap::fireStepModeNote : MidiMap::fireNoteModeNote + (int) p;
+    }
+    std::map<juce::String, int> fireSamplesLine;     // how far down each Fire's SAMPLES page is scrolled
+    void showFireSamplesInfo (const FireOutput& fire);
+    void scrollFireSamples (FireOutput& fire, int topLine);
+    StageView::State slotStateOf (const Row& r, const Slot& s);
     std::map<juce::String, FirePage> firePages;      // by Fire (USB path, else name); NOTE when missing
     std::map<juce::String, juce::String> firePadsSent;   // what each Fire's pads last showed on a page
     std::map<juce::String, int> fireModeLit;         // which mode button each Fire has lit

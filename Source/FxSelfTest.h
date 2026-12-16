@@ -40,6 +40,7 @@
 #include "MenuCard.h"
 #include "BottomBarLayout.h"
 #include "PianoRoll.h"
+#include "FireSamples.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -404,6 +405,50 @@ namespace FxSelfTest
         file.deleteFile();
         juce::FileOutputStream out (file);
         check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (sheet, out), "Effects cards drawn to " + file.getFullPathName());
+    }
+
+    // ---- The Fire's SAMPLES page: which pad plays what, and scrolling ----
+    inline void checkFireSamples (const Check& check)
+    {
+        using Row = LiveSet::Row;
+        auto group = [] (const char* name, int samples)
+        {
+            Row r;
+            r.name = name;
+            r.slots.resize ((size_t) samples);
+            for (auto& s : r.slots)
+                s.file = juce::File ("C:/sample.wav");
+            return r;
+        };
+
+        // Like a real set: six groups, one of them empty, one with a gap.
+        std::vector<Row> rows { group ("One-shots", 3), group ("Pads", 6), group ("Empty", 0), group ("Ambient", 6), group ("Drums", 2), group ("Loops", 4) };
+        rows[1].slots[2].file = juce::File();
+        const FireSamples page (rows);
+        auto is = [] (FireSamples::Place p, int row, int slot) { return p.row == row && p.slot == slot; };
+        check (is (page.at (0, 0, rows), 0, 0) && is (page.at (2, 0, rows), 0, 2) && is (page.at (3, 0, rows), -1, -1)
+                   && is (page.at (8, 0, rows), 1, 0) && is (page.at (10, 0, rows), -1, -1) && is (page.at (13, 0, rows), 1, 5)
+                   && is (page.at (16, 0, rows), 3, 0) && is (page.at (24, 0, rows), 4, 0) && is (page.at (35, 0, rows), 5, 3)
+                   && is (page.at (48, 0, rows), -1, -1) && is (page.at (64, 0, rows), -1, -1) && is (page.at (-1, 0, rows), -1, -1)
+                   && page.lastTopLine() == 0 && page.limitTopLine (5) == 0,
+               "Fire SAMPLES: each group has its own eight pads, in order; empty groups and channels are skipped");
+
+        // More than fits: a group of 20 takes three blocks, and scrolling reaches every sample once.
+        std::vector<Row> many { group ("A", 20), group ("B", 1), group ("C", 8), group ("D", 3), group ("E", 9), group ("F", 5), group ("G", 2) };
+        const FireSamples big (many);
+        std::map<std::pair<int, int>, int> reached;
+        for (int top = 0; top <= big.lastTopLine(); ++top)
+            for (int pad = 0; pad < 64; ++pad)
+                if (const auto p = big.at (pad, top, many); p.row >= 0 && (top == 0 || pad >= 48))   // each line as it first shows
+                    ++reached[{ p.row, p.slot }];
+        const bool once = std::all_of (reached.begin(), reached.end(), [] (auto& r) { return r.second == 1; });
+        check (big.numLines() == 5 && big.lastTopLine() == 1 && reached.size() == 48 && once
+                   && is (big.at (16, 0, many), 0, 16) && big.limitTopLine (-1) == 0 && big.limitTopLine (9) == 1
+                   && big.namesShown (0, many).joinIntoString (",") == "A,B,C,D,E" && big.namesShown (1, many).joinIntoString (",") == "A,B,C,D,E,F,G",
+               "Fire SAMPLES: big groups go on into the next pads, and SELECT reaches every sample (" + juce::String ((int) reached.size()) + " of 48)");
+
+        const std::vector<Row> none;
+        check (FireSamples (none).at (0, 3, none).row == -1 && FireSamples (none).lastTopLine() == 0, "Fire SAMPLES: an empty set is fine");
     }
 
     inline juce::String run()
@@ -4364,6 +4409,7 @@ namespace FxSelfTest
         }
 
         checkEffectsCard (check);
+        checkFireSamples (check);
 
         // ---- The FX panel and Settings, for a look ----
         {

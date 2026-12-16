@@ -91,7 +91,10 @@ public:
     static constexpr int fireShiftNote = 48, fireAltNote = 49, fireGridLeftNote = 34, fireGridRightNote = 35,
                          firePatternUpNote = 31, firePatternDownNote = 32,
                          fireBrowserNote = 33;
-    // Its NOTE, DRUM and PERFORM buttons pick what the pads do (lights: CC of the same number).
+    // Its STEP, NOTE, DRUM and PERFORM buttons pick what the pads do (lights: CC of the same number).
+    static constexpr int fireStepModeNote = 44;
+    // The SELECT knob turns endlessly like the others (see relativeSteps) and can be pressed.
+    static constexpr int fireSelectKnobCC = 118, fireSelectPressNote = 25;
     static constexpr int fireNoteModeNote = 45, fireDrumModeNote = 46, firePerformModeNote = 47;   // SHIFT + BROWSER: where this Fire sits beside the other (joined light show)
 
     // The Fire's top-left knob (VOLUME). Its knobs turn endlessly and send steps, not positions:

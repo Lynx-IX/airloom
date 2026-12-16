@@ -704,9 +704,13 @@ Some controllers get more than MIDI-learn when they're plugged in. Without them,
   unplugging and replugging is fine even though Windows renames it ("3 - FL STUDIO FIRE"). Plugged into a different
   port, a Fire is taken to be the one no other instrument is using (the instrument's line shows "unplugged" for its
   old one); pick it again in *Play from* to make that its port.
-- **NOTE / DRUM / PERFORM** (the mode buttons on the left) choose what its pads do; the lit one shows which. Each
+- **STEP / NOTE / DRUM / PERFORM** (the mode buttons on the left) choose what its pads do; the lit one shows which. Each
   Fire has its own, so one can play notes while the other performs. A mode button given a job with MIDI learn does
   that job instead.
+  - **STEP:** every group's samples at once. Each group has a block of eight pads in its colour, two groups to a row, in
+    the order on screen; a bigger group goes on into the next eight. Press a pad to start a sample and again to stop it,
+    like its play button. Dim is ready, bright is playing, blinking is loading or waiting for the beat. Nothing to
+    assign: it follows the set. With more than fits, turn **SELECT** to scroll a row at a time and press it to go back to the top.
   - **NOTE:** the pads play its instruments, as above.
   - **DRUM:** the pads play your newest chop group (or the group you chose with *Assign to pads...* - pressing a Fire
     pad there puts it on the DRUM page) like a drum machine: the first chop bottom-left, along the row, then up.
