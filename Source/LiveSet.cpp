@@ -461,6 +461,8 @@ std::unique_ptr<juce::XmlElement> LiveSet::toXml (const juce::File& baseFolder) 
                 se->setAttribute ("beats", s.beats);
             if (s.speed != 0)
                 se->setAttribute ("speed", s.speed);
+            if (s.spreadHits)
+                se->setAttribute ("spreadHits", true);
             if (s.semitones != 0)
                 se->setAttribute ("semitones", s.semitones);
             if (s.remixPreset >= 0)
@@ -765,6 +767,7 @@ void LiveSet::loadFromXml (const juce::XmlElement& xml, const juce::File& baseFo
             s.smoothSeconds = se->getDoubleAttribute ("smooth", 0.0);
             s.beats = juce::jmax (0.0, se->getDoubleAttribute ("beats", 0.0));
             s.speed = s.beats > 0.0 ? juce::jlimit (-1, 1, se->getIntAttribute ("speed", 0)) : 0;
+            s.spreadHits = s.speed < 0 && se->getBoolAttribute ("spreadHits", false);
             s.semitones = juce::jlimit (-24, 24, se->getIntAttribute ("semitones", 0));
             s.keyRoot = juce::jlimit (-1, 11, se->getIntAttribute ("keyRoot", -1));
             s.keyMinor = se->getBoolAttribute ("keyMinor");

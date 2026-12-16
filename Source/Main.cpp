@@ -12,6 +12,8 @@
 #include "LinkSync.h"
 #include "MemoryBudget.h"
 #include "MemoryStats.h"
+#include "TimeStretch.h"
+#include "HitSpread.h"
 
 class LiveRigApplication : public juce::JUCEApplication
 {
@@ -26,6 +28,7 @@ public:
                                                                       || getCommandLineParameters().contains ("--free-instruments-test")
                                                                       || getCommandLineParameters().contains ("--chop-test")
                                                                       || getCommandLineParameters().contains ("--to-wav")
+                                                                      || getCommandLineParameters().contains ("--half-test")
                                                                       || getCommandLineParameters().contains ("--fx-stress")
                                                                       || getCommandLineParameters().contains ("--remix-test")
                                                                       || getCommandLineParameters().contains ("--settings-folder"); }
@@ -244,6 +247,43 @@ public:
 
         // Development: every Auto-chop preset of a sample, as WAVs in a folder, with a report
         // ("--remix-test <sample>|<folder>"), and quits.
+        if (commandLine.contains ("--half-test"))
+        {
+            // Both half-times of a drum loop, to compare by ear ("--half-test <sample>|<folder>").
+            const auto args = commandLine.fromFirstOccurrenceOf ("--half-test", false, false).trim().unquoted();
+            const juce::File sample (args.upToFirstOccurrenceOf ("|", false, false)), folder (args.fromFirstOccurrenceOf ("|", false, false));
+            folder.createDirectory();
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::String error;
+            if (auto clip = loadLoopClip (sample, formats, error))
+            {
+                const int target = clip->data.getNumSamples() * 2;
+                auto write = [&] (const juce::String& name, const LoopClip* made)
+                {
+                    const auto file = folder.getChildFile (name + ".wav");
+                    file.deleteFile();
+                    if (made == nullptr)
+                        return;
+                    juce::WavAudioFormat wav;
+                    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+                    if (auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (made->sampleRate)
+                                                                       .withNumChannels (made->data.getNumChannels()).withBitsPerSample (24)))
+                        writer->writeFromAudioSampleBuffer (made->data, 0, made->data.getNumSamples());
+                };
+                const auto name = sample.getFileNameWithoutExtension().substring (0, 24).trim();
+                write (name + " - original", clip.get());
+                write (name + " - half-time stretched", TimeStretch::stretchLoop (*clip, target).get());
+                write (name + " - half-time drums", HitSpread::spread (*clip, target).get());
+                juce::StringArray times;
+                for (const auto& h : HitSpread::findHits (clip->data, clip->sampleRate))
+                    times.add (juce::String (h.attack / clip->sampleRate, 4));
+                folder.getChildFile (name + " - hits.txt").replaceWithText (times.joinIntoString ("\n"));
+            }
+            quit();
+            return;
+        }
+
         if (commandLine.contains ("--remix-test"))
         {
             const auto args = commandLine.fromFirstOccurrenceOf ("--remix-test", false, false).trim().unquoted();

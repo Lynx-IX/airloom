@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "TempoGuess.h"
 #include "TimeStretch.h"
+#include "HitSpread.h"
 #include "Feedback.h"
 #include "Theme.h"
 #include "GroupLayout.h"
@@ -4806,7 +4807,8 @@ juce::PopupMenu MainComponent::channelMenu (int row, int slot, std::vector<doubl
         *tempoOut = tempo;
     m.addItem (61, "Follow the tempo (stretch to the BPM)", hasFile && ! s.oneShot, followsTempo (s));
     juce::PopupMenu speed;
-    speed.addItem (70, "Half-time (half speed, same pitch)", true, followsTempo (s) && s.speed < 0);
+    speed.addItem (70, "Half-time (half speed, same pitch)", true, followsTempo (s) && s.speed < 0 && ! s.spreadHits);
+    speed.addItem (73, "Half-time for drums (the hits move apart, not stretched)", true, followsTempo (s) && s.speed < 0 && s.spreadHits);
     speed.addItem (71, "Normal", true, ! followsTempo (s) || s.speed == 0);
     speed.addItem (72, "Double-time (twice the speed, same pitch)", true, followsTempo (s) && s.speed > 0);
     m.addSubMenu ("Speed", speed, hasFile && ! s.oneShot);
@@ -4986,6 +4988,7 @@ ChannelPanel::State MainComponent::channelPanelState (int row, int slot)
     st.reverse = s.reverse;
     st.follows = followsTempo (s);
     st.speed = followsTempo (s) ? s.speed : 0;
+    st.spreadHits = s.spreadHits;
     st.shaped = s.shape.isSet();
     st.playing = s.playing;
     st.canUndoDub = s.undoClip != nullptr;
@@ -5250,6 +5253,11 @@ void MainComponent::channelChoice (int row, int slot, int choice, const std::vec
         if (choice >= 70 && choice <= 72)
         {
             setSpeed (rw, sl, choice - 71);
+            return;
+        }
+        if (choice == 73)
+        {
+            setSpeed (rw, sl, -1, true);
             return;
         }
 
@@ -7318,7 +7326,8 @@ void MainComponent::withPlayable (const Slot& slot, LoopClipPtr base, std::funct
     }
 
     // Each stretch of each version of the audio, by its length and pitch.
-    const auto key = clipKey (slot) + "|stretch" + juce::String (target) + "|" + juce::String (semitones) + (loop ? "" : "|once") + "|"
+    const auto key = clipKey (slot) + "|stretch" + juce::String (target) + "|" + juce::String (semitones) + (loop ? "" : "|once")
+                   + (slot.spreadHits ? "|hits|" : "|")
                    + juce::String ((juce::pointer_sized_int) base.get());
     if (auto it = stretchCache.find (key); it != stretchCache.end())
     {
@@ -7332,9 +7341,28 @@ void MainComponent::withPlayable (const Slot& slot, LoopClipPtr base, std::funct
         return;
 
     juce::Component::SafePointer<MainComponent> safe (this);
-    loader.addJob ([safe, base, target, semitones, loop, key]
+    loader.addJob ([safe, base, target, semitones, loop, key, spreadHits = slot.spreadHits && loop, id = slot.id]
     {
-        LoopClipPtr stretched = TimeStretch::stretchLoop (*base, target, semitones, loop);
+        LoopClipPtr stretched;
+        if (spreadHits)
+        {
+            // Moved to its pitch first, at its own length; then the hits apart.
+            const LoopClipPtr pitched = semitones != 0 ? TimeStretch::stretchLoop (*base, base->data.getNumSamples(), semitones) : nullptr;
+            stretched = HitSpread::spread (pitched != nullptr ? *pitched : *base, target);
+            if (stretched == nullptr)
+                juce::MessageManager::callAsync ([safe, id]
+                {
+                    auto* self = safe.getComponent();
+                    if (self == nullptr)
+                        return;
+                    if (auto [r, s] = self->liveSet.findSlot (id); s != nullptr)
+                        self->infoMessage = (s->label.isNotEmpty() ? s->label : s->file.getFileNameWithoutExtension())
+                                          + " has no clear drum hits to move apart, so its half-time is stretched";
+                    self->repaint();
+                });
+        }
+        if (stretched == nullptr)
+            stretched = TimeStretch::stretchLoop (*base, target, semitones, loop);
         if (stretched == nullptr)
             stretched = base;   // too short to stretch: it plays as it is
         juce::MessageManager::callAsync ([safe, key, stretched]
@@ -7668,21 +7696,23 @@ void MainComponent::setTranspose (Slot& slot, int semitones)
 // Half-time plays the loop at half speed (it lasts twice the beats), double-time at twice the speed;
 // either way at the same pitch and in time with the set. A loop that doesn't follow the tempo yet
 // starts to, so its speed can follow the BPM.
-void MainComponent::setSpeed (Row& row, Slot& slot, int speed)
+void MainComponent::setSpeed (Row& row, Slot& slot, int speed, bool spreadHits)
 {
     speed = juce::jlimit (-1, 1, speed);
+    spreadHits = spreadHits && speed < 0;
     if (slot.file == juce::File() || slot.oneShot)
         return;
     if (slot.id == overdubSlotId)
         stopOverdubbing();
     const auto name = slot.label.isNotEmpty() ? slot.label : slot.file.getFileNameWithoutExtension();
-    const auto said = speed < 0 ? " plays half-time" : speed > 0 ? " plays double-time" : " plays at its normal speed";
+    const auto said = spreadHits ? " plays half-time, its hits moved apart" : speed < 0 ? " plays half-time" : speed > 0 ? " plays double-time" : " plays at its normal speed";
 
     if (! followsTempo (slot))
     {
         if (speed == 0)
             return;
         slot.speed = speed;
+        slot.spreadHits = spreadHits;
         setFollowsTempo (row, slot, true);   // works out its beats, then the speed applies
         infoMessage = name + said + " (and follows the tempo)";
         return;
@@ -7690,6 +7720,7 @@ void MainComponent::setSpeed (Row& row, Slot& slot, int speed)
 
     slot.beats = juce::jmax (0.5, slot.beats * speedFactor (speed) / speedFactor (slot.speed));
     slot.speed = speed;
+    slot.spreadHits = spreadHits;
     withClip (slot, [this, id = slot.id] (LoopClipPtr base)
     {
         if (auto [r, s] = liveSet.findSlot (id); s != nullptr && base != nullptr)
@@ -7706,6 +7737,7 @@ void MainComponent::setFollowsTempo (Row& row, Slot& slot, bool follow)
     {
         slot.beats = 0.0;
         slot.speed = 0;
+        slot.spreadHits = false;
         withClip (slot, [this, id = slot.id] (LoopClipPtr base)
         {
             if (auto [r, s] = liveSet.findSlot (id); s != nullptr && base != nullptr)

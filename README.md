@@ -839,6 +839,9 @@ background a moment after the tempo settles, so playing it costs no more than an
 - **Speed** (a channel's card, or its menu): *Half-time* plays a loop at half speed - it lasts twice the beats - and
   *Double-time* at twice the speed, both at the same pitch and in time with the set. A loop that doesn't follow the
   tempo yet starts to. *Normal* puts it back. Saved with the set.
+- **Half (drums)** is half-time without the stretching: the loop is cut at its hits and the hits move apart, each at its
+  own speed, so drums keep their punch. A hit's ring dies away into the gap after it. It follows the BPM like any other
+  half-time. A sound with no clear hits, like a pad, is stretched instead, and Airloom says so.
 - **Overdubbing** a stretched loop makes the stretched version its audio first, so what you play lines up with what
   you hear. It still follows the tempo afterwards.
 - Stretching works best within about 20% of a loop's own tempo; much further, drums soften and pads smear.

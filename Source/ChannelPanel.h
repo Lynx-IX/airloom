@@ -17,6 +17,7 @@ public:
         bool playing = false, canUndoDub = false, canMatch = false, canChop = false, again = false;
         bool canMoveLeft = false, canMoveRight = false, canSetBpm = false;
         int smoothIndex = 0, semitones = 0, speed = 0;
+        bool spreadHits = false;   // half-time for drums
 
         juce::String signature() const
         {
@@ -26,7 +27,7 @@ public:
                 s.add (b ? "1" : "0");
             s.add (juce::String (smoothIndex));
             s.add (juce::String (semitones));
-            s.add (juce::String (speed));
+            s.add (juce::String (speed) + (spreadHits ? "d" : ""));
             return s.joinIntoString ("|");
         }
     };
@@ -213,7 +214,8 @@ private:
             {
                 t.lines.push_back ({ {}, { button ("Follow the tempo", 61, true, s.follows),
                                            moreButton ("Set BPM from it...", More::tempo, s.canSetBpm) } });
-                t.lines.push_back ({ "Speed", { button ("Half-time", 70, true, s.speed < 0),
+                t.lines.push_back ({ "Speed", { button ("Half-time", 70, true, s.speed < 0 && ! s.spreadHits),
+                                                button ("Half (drums)", 73, true, s.speed < 0 && s.spreadHits),
                                                 button ("Normal", 71, true, s.speed == 0),
                                                 button ("Double-time", 72, true, s.speed > 0) } });
             }

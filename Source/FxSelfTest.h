@@ -43,6 +43,8 @@
 #include "FireSamples.h"
 #include "FireScreen.h"
 #include "SetSaver.h"
+#include "HitSpread.h"
+#include "ChannelPanel.h"
 
 // Offline checks of the effects chain, run with:  "Live Rig.exe" --fx-selftest <report file>
 // Each check feeds a test signal through FxChain and measures the result.
@@ -569,6 +571,88 @@ namespace FxSelfTest
         folder.deleteRecursively();
     }
 
+    // ---- Half-time for drums: the hits move apart and keep their own sound ----
+    inline void checkHitSpread (const Check& check)
+    {
+        // A bar at 120: kick, hats and snare, the hats a little late, over the last hit ringing on.
+        constexpr double rate = 44100.0;
+        constexpr int length = 88200;
+        LoopClip loop;
+        loop.sampleRate = rate;
+        loop.data.setSize (2, length);
+        loop.data.clear();
+        const std::vector<int> starts { 0, 11400, 22050, 33400, 44100, 55500, 66150, 77500 };
+        juce::Random random (7);
+        for (size_t h = 0; h < starts.size(); ++h)
+        {
+            const int kind = h % 4 == 0 ? 0 : h % 2 == 1 ? 1 : 2;   // kick, hat, snare
+            const double decay = kind == 0 ? 0.09 : kind == 1 ? 0.03 : 0.12;
+            for (int i = 0; i < 40000; ++i)
+            {
+                const double t = i / rate;
+                const double noise = random.nextDouble() * 2.0 - 1.0;
+                const double v = (kind == 0 ? std::sin (juce::MathConstants<double>::twoPi * 60.0 * t + 1.2) * 0.8
+                                            : noise * (kind == 1 ? 0.3 : 0.6)) * std::exp (-t / decay);
+                for (int c = 0; c < 2; ++c)
+                    loop.data.addSample (c, (starts[h] + i) % length, (float) v);
+            }
+        }
+
+        const auto hits = HitSpread::findHits (loop.data, rate);
+        bool found = hits.size() == starts.size();
+        int worst = 0;
+        for (size_t h = 0; found && h < starts.size(); ++h)
+            worst = juce::jmax (worst, std::abs (hits[h].attack - starts[h]));
+        check (found && worst <= 44, "Drum half-time finds every hit, one on the loop's start too (" + juce::String ((int) hits.size())
+                                         + " of " + juce::String ((int) starts.size()) + ", at most " + juce::String (worst) + " samples off)");
+
+        for (const double ratio : { 2.0, 1.83, 2.4, 0.9 })
+        {
+            const int target = (int) std::llround (length * ratio);
+            const auto out = HitSpread::spread (loop, target);
+            bool same = out != nullptr && out->data.getNumSamples() == target;
+            float difference = 0.0f, step = 0.0f, sourceStep = 0.0f;
+            for (size_t h = 0; same && h < starts.size(); ++h)
+            {
+                // The first 60 ms of each hit, sample for sample (after its 1 ms fade in), at its new time.
+                const int at = (int) std::llround (hits[h].attack * ratio) - hits[h].attack;
+                for (int i = 60; i < 2600; ++i)
+                    difference = juce::jmax (difference, std::abs (out->data.getSample (0, (starts[h] + at + i) % target)
+                                                                   - loop.data.getSample (0, (starts[h] + i) % length)));
+            }
+            for (int i = 0; same && i < target; ++i)
+                step = juce::jmax (step, std::abs (out->data.getSample (0, i) - out->data.getSample (0, (i + 1) % target)));
+            for (int i = 0; i < length; ++i)
+                sourceStep = juce::jmax (sourceStep, std::abs (loop.data.getSample (0, i) - loop.data.getSample (0, (i + 1) % length)));
+            check (same && difference < 1.0e-4f && step < sourceStep * 1.05f,
+                   "Drum half-time x" + juce::String (ratio, 2) + ": every hit is untouched at its new time, with no clicks (off by "
+                       + juce::String (difference, 5) + ", largest step " + juce::String (step, 2) + " of " + juce::String (sourceStep, 2) + ")");
+        }
+
+        // A steady chord has no hits: left to the stretcher.
+        LoopClip chord;
+        chord.sampleRate = rate;
+        chord.data.setSize (2, length);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < length; ++i)
+                chord.data.setSample (c, i, (float) (0.3 * std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / rate)
+                                                     + 0.3 * std::sin (juce::MathConstants<double>::twoPi * 330.0 * i / rate)));
+        check (HitSpread::spread (chord, length * 2) == nullptr, "Drum half-time leaves a chord with no hits to the stretcher");
+
+        // The channel's card, with it on.
+        ChannelPanel::State st;
+        st.title = "Wonky Hip Hop";
+        st.transposeText = "Original key";
+        st.hasFile = st.follows = st.canSetBpm = st.canChop = st.spreadHits = true;
+        st.speed = -1;
+        ChannelPanel panel (st, Theme::rowColour (2));
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("airloom-channel-card.png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        check (out.openedOk() && juce::PNGImageFormat().writeImageToStream (panel.createComponentSnapshot (panel.getLocalBounds()), out),
+               "A channel's card drawn to " + file.getFullPathName());
+    }
+
     inline juce::String run()
     {
         juce::StringArray report;
@@ -987,14 +1071,17 @@ namespace FxSelfTest
                 half.file = folder.getChildFile ("Chords 90bpm.wav");
                 half.beats = 32.0;
                 half.speed = -1;
+                half.spreadHits = true;
                 plain.file = folder.getChildFile ("Pad.wav");
                 plain.speed = -1;   // ignored: it doesn't follow the tempo
+                plain.spreadHits = true;
                 withSpeed.rows[0].slots = { half, plain };
                 LiveSet loaded;
                 loaded.loadFromXml (*withSpeed.toXml (folder), folder);
                 const auto& ls = loaded.rows[0].slots;
-                check (ls.size() == 2 && ls[0].speed == -1 && std::abs (ls[0].beats - 32.0) < 1.0e-9 && ls[1].speed == 0,
-                       "A half-time channel stays half-time when the set is opened again");
+                check (ls.size() == 2 && ls[0].speed == -1 && std::abs (ls[0].beats - 32.0) < 1.0e-9 && ls[1].speed == 0
+                           && ls[0].spreadHits && ! ls[1].spreadHits,
+                       "A half-time channel stays half-time (and for drums, if it was) when the set is opened again");
             }
 
             // Scenes and the time signature come back with the set.
@@ -4530,6 +4617,7 @@ namespace FxSelfTest
         checkFireSamples (check);
         checkFireScreen (check);
         checkSetSaver (check);
+        checkHitSpread (check);
 
         // ---- The FX panel and Settings, for a look ----
         {

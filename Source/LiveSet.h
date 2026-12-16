@@ -50,6 +50,7 @@ struct LiveSet
         SampleShape shape;             // trim, fades and gain (Edit sample...)
         double beats = 0.0;            // > 0: it follows the tempo, lasting this many beats at any BPM
         int speed = 0;                 // while it follows the tempo: -1 half-time, +1 double-time (already in 'beats')
+        bool spreadHits = false;       // half-time for drums: its hits moved apart instead of stretched (HitSpread)
         int semitones = 0;             // transposed up or down, keeping its length
         int keyRoot = -1;              // its key as recorded (0 = C ... 11 = B), set in its menu; -1 = read from its name
         bool keyMinor = false;
