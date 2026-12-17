@@ -1,6 +1,8 @@
 build/
 Release/
 out/
+# preview builds handed to testers (the installer holds the Discord link)
+For testers/
 .vs/
 *.user
 # the Discord link for tester notes (Feedback.h): kept out of the public code, put into the installer by package.ps1
