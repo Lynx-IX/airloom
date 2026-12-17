@@ -16,7 +16,7 @@
 class LoopChannel
 {
 public:
-    static constexpr int numLoopVoices = 16, numShotVoices = 8, numChannelFx = 6;
+    static constexpr int numLoopVoices = 16, numShotVoices = 8, numChannelFx = 16;
 
     LoopChannel();
 

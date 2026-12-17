@@ -126,7 +126,7 @@ VST3 SDK (MIT). VST is a registered trademark of Steinberg Media Technologies Gm
   is metered after them (so a reverb tail shows); the group meter shows the group after its FX and fader.
 - **One-shots** (marked `1x`) play once on top of everything; each has its own volume, plus the group's fader.
 - **Channel FX:** every channel (loops, live loops, one-shots) has its own **FX** button with the full effects chain,
-  applied before the group's FX. Up to 6 channels per group can have their own effects at once; tails ring out after a
+  applied before the group's FX. Up to 16 channels per group can have their own effects at once; tails ring out after a
   channel stops. The button lights in the group's colour when something's on. As on a mixer, the channel's fader comes
   **after** its effects, so pulling it down turns the reverb and delay tails down too.
 - **Safety net:** if an effect ever produces something out of control (an invalid or hugely over-full-scale signal),

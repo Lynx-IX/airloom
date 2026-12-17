@@ -1583,6 +1583,65 @@ namespace FxSelfTest
             check (std::abs (halfVolume / fullVolume - 0.5f) < 0.02f && std::abs (halfThroughFx / fullVolume - 0.5f) < 0.02f,
                    "Channel volume gives the same level with or without its own effects");
 
+            // Sixteen channels in a group each have their own effects; one more waits for a free place.
+            {
+                const int places = LoopChannel::numChannelFx;
+                auto full = std::make_unique<LoopChannel>();
+                full->prepare (sr, block);
+                FxSettings quieter;
+                quieter.gainDb = -12.0;
+                bool allFit = true;
+                for (int id = 1; id <= places; ++id)
+                    allFit = full->setOwnerFx (id, quieter) && allFit;
+                const bool refused = ! full->setOwnerFx (places + 1, quieter);
+                full->setOwnerFx (3, {});
+                const bool takesFreed = full->setOwnerFx (places + 1, quieter);
+                check (places == 16 && allFit && refused && takesFreed,
+                       "Sixteen channels in a group have their own effects, and a freed place can be used again");
+
+                auto together = [&] (bool withFx)
+                {
+                    return levelOf ([&] (LoopChannel& r)
+                    {
+                        for (int id = 1; id <= places; ++id)
+                        {
+                            if (withFx) r.setOwnerFx (id, quieter);
+                            r.startLoop (id, tone, 0.0, 0.05f, 0);
+                        }
+                    });
+                };
+                const float quieterDb = juce::Decibels::gainToDecibels (together (true) / together (false));
+                check (std::abs (quieterDb + 12.0f) < 0.2f,
+                       "All sixteen go through their own effects (" + juce::String (quieterDb, 1) + " dB, expect -12.0)");
+
+                // What it costs when they're all busy: the share of the time there is for each block.
+                FxSettings usual, heavy;
+                usual.eqOn = usual.compOn = usual.delayOn = usual.reverbOn = true;
+                usual.eqMidDb = 4.0;
+                heavy = usual;
+                heavy.reverbShimmer = 0.5;
+                heavy.octaveOn = heavy.chorusOn = heavy.tapeOn = heavy.filterOn = true;
+                auto load = [&] (const FxSettings& s, int channels)
+                {
+                    auto busy = std::make_unique<LoopChannel>();
+                    busy->prepare (sr, block);
+                    for (int id = 1; id <= channels; ++id)
+                    {
+                        busy->setOwnerFx (id, s);
+                        busy->startLoop (id, tone, 0.0, 0.05f, 0);
+                    }
+                    juce::AudioBuffer<float> sound (2, block);
+                    const int blocks = (int) (2.0 * sr / block);
+                    const double began = juce::Time::getMillisecondCounterHiRes();
+                    for (int b = 0; b < blocks; ++b) { sound.clear(); busy->process (sound, 0, block); }
+                    return 100.0 * (juce::Time::getMillisecondCounterHiRes() - began) / (1000.0 * blocks * block / sr);
+                };
+                const double none = load ({}, 16), six = load (usual, 6), sixteen = load (usual, 16), heaviest = load (heavy, 16);
+                check (sixteen < 100.0, "Processor time for one group: 16 channels without effects " + juce::String (none, 1)
+                           + "%, EQ+comp+delay+reverb on 6 " + juce::String (six, 1) + "%, on 16 " + juce::String (sixteen, 1)
+                           + "%, nearly everything on 16 " + juce::String (heaviest, 1) + "%");
+            }
+
             // A loop waiting for its beat says so - to start, then to stop - and not once it's happened.
             LoopChannel cued;
             cued.prepare (sr, block);
